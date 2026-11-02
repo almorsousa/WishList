@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="ReqForge — an offline-first, Git-native requirements management workbench for HW/SW and systems engineering.">
+<title>ReqForge — Requirements Management</title>
+<link rel="stylesheet" href="css/app.css?v=0.1.9">
+<link rel="stylesheet" href="css/components.css?v=0.1.9">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5h5M9 12l2 2 4-4M9 17h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13 3v5h5M9 12h6M9 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-matrix" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="7" y="12" width="3" height="5" rx="1" fill="currentColor"/><rect x="12" y="8" width="3" height="9" rx="1" fill="currentColor"/><rect x="17" y="5" width="3" height="12" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-baseline" viewBox="0 0 24 24"><path d="M5 20V5h14v15M5 5l7 4 7-4M9 20v-5h6v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 4h12l4 4v12H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 4v6h7V4M8 20v-6h8v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5m0 0 4 4m-4-4L8 9M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 7.3M14 10a4 4 0 0 0-5.7 0L6 12.3a4 4 0 0 0 5.7 5.7l1.3-1.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 7 4 11l4 4M4 11h9a6 6 0 0 1 0 12h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 7 4 4-4 4M20 11h-9a6 6 0 0 0 0 12h1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8-8a3.5 3.5 0 0 1 5 5l-8 8a2 2 0 0 1-3-3l7-7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10v4m0 3v.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v6m0-9v.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="8" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M6 8.5v7M8.5 6h3A4.5 4.5 0 0 1 16 10.5V12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14m0 0 6-6m-6 6-6-6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-indent" viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M10 18h10M4 10l3 2-3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-outdent" viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M10 18h10M7 10l-3 2 3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+</svg>
+
+<div id="app">
+  <header id="app-header">
+    <div class="brand">
+      <span class="brand-mark"><svg class="icon"><use href="#i-logo"></use></svg></span>
+      <span class="brand-name">ReqForge</span>
+    </div>
+    <nav class="menubar" aria-label="Main menu">
+      <div class="menu" data-menu="file">
+        <button class="menu-btn" data-menu-toggle="file">File</button>
+        <div class="menu-panel">
+          <button data-action="new-project">New Project…</button>
+          <button data-action="open-file">Open Project File…<kbd>Ctrl O</kbd></button>
+          <button data-action="open-folder">Open Project Folder…</button>
+          <hr>
+          <button data-action="save">Save<kbd>Ctrl S</kbd></button>
+          <button data-action="save-as-file">Save As File…</button>
+          <button data-action="save-as-folder">Save As Folder…</button>
+          <hr>
+          <button data-action="export">Export…</button>
+          <button data-action="print">Print<kbd>Ctrl P</kbd></button>
+        </div>
+      </div>
+      <div class="menu" data-menu="edit">
+        <button class="menu-btn" data-menu-toggle="edit">Edit</button>
+        <div class="menu-panel">
+          <button data-action="undo">Undo<kbd>Ctrl Z</kbd></button>
+          <button data-action="redo">Redo<kbd>Ctrl Y</kbd></button>
+          <hr>
+          <button data-action="add-requirement">Add Requirement<kbd>Alt N</kbd></button>
+          <button data-action="add-section">Add Section</button>
+          <button data-action="delete-object">Delete Object<kbd>Del</kbd></button>
+          <hr>
+          <button data-action="find">Find<kbd>Ctrl F</kbd></button>
+        </div>
+      </div>
+      <div class="menu" data-menu="project">
+        <button class="menu-btn" data-menu-toggle="project">Project</button>
+        <div class="menu-panel">
+          <button data-action="new-doc">New Document…</button>
+          <button data-action="doc-settings">Document Settings…</button>
+          <hr>
+          <button data-action="project-settings">Project Settings…</button>
+          <button data-action="link-types">Link Types…</button>
+          <hr>
+          <button data-action="show-baselines">Baselines…</button>
+          <button data-action="git-guide">Git Workflow…</button>
+        </div>
+      </div>
+      <div class="menu" data-menu="view">
+        <button class="menu-btn" data-menu-toggle="view">View</button>
+        <div class="menu-panel">
+          <button data-action="view-documents">Documents</button>
+          <button data-action="view-matrix">Traceability Matrix</button>
+          <button data-action="view-dashboard">Dashboard</button>
+          <button data-action="view-activity">Activity</button>
+          <button data-action="view-baselines">Baselines</button>
+          <hr>
+          <button data-action="toggle-inspector">Toggle Inspector</button>
+          <button data-action="toggle-theme">Toggle Theme</button>
+        </div>
+      </div>
+      <div class="menu" data-menu="help">
+        <button class="menu-btn" data-menu-toggle="help">Help</button>
+        <div class="menu-panel">
+          <button data-action="shortcuts">Keyboard Shortcuts</button>
+          <button data-action="git-guide">Git Workflow</button>
+          <button data-action="compat">ReqView Compatibility</button>
+          <hr>
+          <button data-action="about">About ReqForge</button>
+        </div>
+      </div>
+    </nav>
+    <div class="header-project">
+      <span id="header-project-name" class="header-project-name"></span>
+      <span id="header-save-state" class="save-state"></span>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-ghost" data-action="undo" title="Undo (Ctrl+Z)" id="btn-undo"><svg class="icon"><use href="#i-undo"></use></svg></button>
+      <button class="btn btn-ghost" data-action="redo" title="Redo (Ctrl+Y)" id="btn-redo"><svg class="icon"><use href="#i-redo"></use></svg></button>
+      <span class="header-divider"></span>
+      <button class="btn btn-secondary" data-action="export"><svg class="icon"><use href="#i-download"></use></svg><span>Export</span></button>
+      <button class="btn btn-primary" data-action="save"><svg class="icon"><use href="#i-save"></use></svg><span>Save</span></button>
+      <button class="avatar" data-action="project-settings" id="user-avatar" title="User settings">U</button>
+    </div>
+  </header>
+
+  <div id="app-body">
+    <aside id="sidebar">
+      <nav class="side-nav" id="side-nav"></nav>
+      <div class="sidebar-section-head">
+        <span>Documents</span>
+        <button class="icon-btn" data-action="new-doc" title="New document"><svg class="icon"><use href="#i-plus"></use></svg></button>
+      </div>
+      <div id="doc-list" class="doc-list"></div>
+      <div class="sidebar-foot" id="sidebar-foot"></div>
+    </aside>
+
+    <main id="workspace">
+      <div id="toolbar" class="toolbar"></div>
+      <div id="view" class="view" tabindex="-1"></div>
+    </main>
+
+    <aside id="inspector" class="inspector"></aside>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+<input type="file" id="file-input" accept=".reqw,.json,application/json" hidden>
+<input type="file" id="folder-input" webkitdirectory multiple hidden>
+<input type="file" id="attachment-input" multiple hidden>
+
+<script src="js/util.js?v=0.1.9"></script>
+<script src="js/model.js?v=0.1.9"></script>
+<script src="js/sample.js?v=0.1.9"></script>
+<script src="js/store.js?v=0.1.9"></script>
+<script src="js/io.js?v=0.1.9"></script>
+<script src="js/ui.js?v=0.1.9"></script>
+<script src="js/ui-views.js?v=0.1.9"></script>
+<script src="js/ui-views2.js"></script>
+<script src="js/ui-dialogs.js?v=0.1.9"></script>
+<script src="js/app.js?v=0.1.9"></script>
+</body>
+</html>
