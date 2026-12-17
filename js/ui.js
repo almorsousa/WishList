@@ -1,4 +1,4 @@
-/* ReqForge — UI core: chrome, event wiring, actions, file operations. */
+/* WishList — UI core: chrome, event wiring, actions, file operations. */
 (function () {
   'use strict';
   const RM = window.RM;
@@ -11,6 +11,7 @@
   UI.modalContext = {};
   UI.inspectorTab = 'details';
   UI.lastSelectedRef = null;
+  UI.modalReturnFocus = null;
 
   let folderHandle = null;
   let attachmentTargetRef = null;
@@ -105,6 +106,11 @@
         break;
       case 'baselines':
         if (state.view === 'baselines') UI.renderView();
+        break;
+      case 'baseline-error':
+        UI.toast(payload.loadFailed
+          ? 'Saved baselines cannot be read in this browser. They are unavailable for now.'
+          : 'Baselines could not be saved in this browser. Export one as .reqw to keep a copy.', 'error');
         break;
       case 'storage-error':
         if (!storageWarned) {
@@ -218,7 +224,7 @@
 
   function docItem(doc) {
     const active = state.view === 'documents' && state.currentDocId === doc.id;
-    const count = RM.countRequirements(doc);
+    const count = RM.docStats(doc).requirements;
     return '<button class="doc-item' + (active ? ' active' : '') + '" data-action="select-doc" data-doc="' + esc(doc.id) + '" title="' + esc(doc.name) + '">' +
       UI.icon('doc') +
       '<span class="doc-item-main"><span class="doc-item-name">' + esc(doc.name) + '</span>' +
@@ -241,7 +247,7 @@
         '</div>' +
         '<div class="toolbar-right">' +
         '<div class="search-box">' + UI.icon('search') +
-        '<input id="search-input" type="search" placeholder="Search requirements…" value="' + esc(state.search) + '" autocomplete="off">' +
+        '<input id="search-input" type="search" placeholder="Search this document…" value="' + esc(state.search) + '" autocomplete="off">' +
         (state.search ? '<button class="search-clear" data-action="clear-search" title="Clear search">×</button>' : '') +
         '</div>' +
         (statusDef ? '<select id="status-filter" class="toolbar-select" title="Filter by status">' + statusOptions + '</select>' : '') +
@@ -282,7 +288,22 @@
         '<div class="toolbar-right"><span class="toolbar-note">Audit trail from object history and discussions</span></div>';
     }
     UI.els.toolbar.innerHTML = html;
+    const left = UI.els.toolbar.querySelector('.toolbar-left');
+    if (left) {
+      left.insertAdjacentHTML('afterbegin',
+        '<button class="icon-btn drawer-toggle" data-action="toggle-sidebar" aria-controls="sidebar" aria-expanded="' +
+        (document.body.classList.contains('sidebar-open') ? 'true' : 'false') + '" title="Documents and views" aria-label="Documents and views">' +
+        UI.icon('doc') + '</button><h1 class="sr-only">' + esc(viewTitle(doc)) + '</h1>');
+    }
   };
+
+  function viewTitle(doc) {
+    if (state.view === 'matrix') return 'Traceability matrix';
+    if (state.view === 'dashboard') return 'Project dashboard';
+    if (state.view === 'baselines') return 'Baselines';
+    if (state.view === 'activity') return 'Project activity';
+    return doc ? doc.name : 'Documents';
+  }
 
   UI.renderView = function () {
     const view = state.view;
@@ -314,9 +335,10 @@
       if (!file) return;
       try {
         const text = await RM.readFileAsText(file);
-        const project = RM.IO.loadProjectText(text);
-        Store.setProject(project, { mode: 'local', source: 'file' });
+        const result = RM.IO.loadProjectText(text);
+        Store.setProject(result.project, { mode: 'local', source: 'file' });
         UI.toast('Opened ' + file.name, 'success');
+        UI.showImportReport(result.report, file.name);
       } catch (err) {
         UI.toast(err.message || String(err), 'error');
       }
@@ -330,6 +352,7 @@
         folderHandle = null;
         Store.setProject(result.project, { mode: 'folder', folderName: result.folderName });
         UI.toast('Opened folder ' + result.folderName, 'success');
+        UI.showImportReport(result.report, result.folderName);
       } catch (err) {
         UI.toast(err.message || String(err), 'error');
       }
@@ -343,6 +366,9 @@
     if (e.target.classList && e.target.classList.contains('modal-backdrop')) {
       closeModal();
       return;
+    }
+    if (document.body.classList.contains('sidebar-open') && !e.target.closest('#sidebar') && !e.target.closest('[data-action="toggle-sidebar"]')) {
+      toggleSidebar(false);
     }
     const toggle = e.target.closest('[data-menu-toggle]');
     if (toggle) {
@@ -428,6 +454,8 @@
     if (e.target.id === 'rich-editor') UI.views.editorBlur(e);
   }
 
+  const INSPECTOR_TABS = ['details', 'links', 'files', 'discussion', 'history'];
+
   function onKeyDown(e) {
     const t = e.target;
     const tag = (t.tagName || '').toLowerCase();
@@ -435,6 +463,7 @@
     const mod = e.ctrlKey || e.metaKey;
     const key = String(e.key || '').toLowerCase();
 
+    if (UI.els.modalRoot.firstElementChild && key === 'tab') { trapFocus(e); return; }
     if (mod && key === 's') { e.preventDefault(); UI.doSave(); return; }
     if (mod && key === 'o') { e.preventDefault(); UI.els.fileInput.click(); return; }
     if (mod && key === 'p') { e.preventDefault(); UI.doPrint(); return; }
@@ -444,14 +473,71 @@
     if (e.altKey && key === 'n') { e.preventDefault(); UI.addObject(false); return; }
     if (e.key === 'Escape') {
       if (UI.els.modalRoot.firstElementChild) { closeModal(); return; }
+      if (document.body.classList.contains('sidebar-open')) { toggleSidebar(false); return; }
       if (t.id === 'search-input') { Store.setSearch(''); UI.renderToolbar(); focusSearch(); return; }
       closeMenus();
+      return;
+    }
+    if (t.classList && t.classList.contains('req-row')) {
+      if (['arrowdown', 'arrowup', 'home', 'end'].indexOf(key) !== -1) {
+        e.preventDefault();
+        moveRowFocus(t, key);
+        return;
+      }
+      if (e.key === 'Enter' && !state.showInspector) { Store.setInspector(true); return; }
+    }
+    if (t.getAttribute && t.getAttribute('role') === 'tab' && (key === 'arrowleft' || key === 'arrowright')) {
+      e.preventDefault();
+      moveTabFocus(t, key === 'arrowright' ? 1 : -1);
       return;
     }
     if (e.key === 'Delete' && !editing && state.selectedId) {
       e.preventDefault();
       UI.deleteSelected();
     }
+  }
+
+  /* Keeps Tab focus inside an open dialog. */
+  function trapFocus(e) {
+    const root = UI.els.modalRoot;
+    const items = Array.from(root.querySelectorAll('button, [href], input, select, textarea, [tabindex]')).filter(function (el) {
+      return !el.disabled && el.tabIndex !== -1 && el.offsetParent !== null;
+    });
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !root.contains(active))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || !root.contains(active))) { e.preventDefault(); first.focus(); }
+  }
+
+  function moveRowFocus(row, key) {
+    const rows = Array.from(UI.els.view.querySelectorAll('tr.req-row'));
+    const index = rows.indexOf(row);
+    const target = key === 'arrowdown' ? rows[index + 1]
+      : key === 'arrowup' ? rows[index - 1]
+      : key === 'home' ? rows[0] : rows[rows.length - 1];
+    if (!target) return;
+    Store.select(target.dataset.id);
+    target.focus();
+    target.scrollIntoView({ block: 'nearest' });
+  }
+
+  function moveTabFocus(el, step) {
+    const index = INSPECTOR_TABS.indexOf(el.dataset.tab);
+    const next = INSPECTOR_TABS[(index + step + INSPECTOR_TABS.length) % INSPECTOR_TABS.length];
+    UI.inspectorTab = next;
+    UI.views.inspector();
+    const button = UI.els.inspector.querySelector('[role="tab"][data-tab="' + next + '"]');
+    if (button) button.focus();
+  }
+
+  function toggleSidebar(force) {
+    const open = typeof force === 'boolean' ? force : !document.body.classList.contains('sidebar-open');
+    document.body.classList.toggle('sidebar-open', open);
+    document.querySelectorAll('[data-action="toggle-sidebar"]').forEach(function (btn) {
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
   }
 
   function focusSearch() {
@@ -479,6 +565,7 @@
   /* ===================================================================== */
 
   UI.handleAction = async function (action, el, event) {
+    if (action === 'select-doc' || action.indexOf('view-') === 0) toggleSidebar(false);
     try {
       switch (action) {
         case 'new-project': UI.dialogs.newProject(); break;
@@ -556,6 +643,8 @@
         case 'baseline-export': UI.exportBaseline(el.dataset.id); break;
         case 'baseline-delete': UI.deleteBaseline(el.dataset.id); break;
         case 'dashboard-export': UI.exportDashboard(); break;
+        case 'toggle-sidebar': toggleSidebar(); break;
+        case 'undelete-object': UI.undeleteSelected(); break;
         case 'modal-close': closeModal(); break;
         case 'confirm-yes':
           if (UI.modalContext.onYes) UI.modalContext.onYes();
@@ -633,7 +722,7 @@
     Store.commit(isSection ? 'Add section' : 'Add requirement', function (p) {
       const d = RM.getDoc(p, doc.id);
       const data = isSection ? { heading: 'New section', text: '', index: index } : { text: '', index: index };
-      const obj = RM.createObject(d, data, parentId, state.user);
+      const obj = RM.createObject(d, data, parentId, state.user, p);
       newRef = d.id + '-' + obj.id;
     });
     if (newRef) {
@@ -678,11 +767,15 @@
   UI.duplicateSelected = function () {
     const sel = UI.selectedEntry();
     if (!sel) return;
+    if (RM.deletedKeys(sel.doc).has(sel.doc.id + ':' + sel.obj.id)) {
+      UI.toast('Restore the object before duplicating it.', 'info');
+      return;
+    }
     let newRef = null;
     Store.commit('Duplicate object', function (p) {
       const f = RM.findObject(p, sel.doc.id + '-' + sel.obj.id);
       if (!f) return;
-      const copy = RM.cloneSubtree(f.doc, f.obj);
+      const copy = RM.cloneSubtree(f.doc, f.obj, p);
       RM.insertAfter(f.doc, f.obj.id, copy);
       newRef = f.doc.id + '-' + copy.id;
     });
@@ -696,6 +789,7 @@
     Store.commit(direction < 0 ? 'Move up' : 'Move down', function (p) {
       const d = RM.getDoc(p, sel.doc.id);
       ok = RM.moveObject(d, sel.obj.id, direction);
+      if (ok) recordStructure(p, d, sel.obj.id, direction < 0 ? 'SwapUp' : 'SwapDown');
     });
     if (!ok) UI.toast('Cannot move further.', 'info');
   };
@@ -705,7 +799,9 @@
     if (!sel) return;
     let ok = false;
     Store.commit('Indent object', function (p) {
-      ok = RM.indentObject(RM.getDoc(p, sel.doc.id), sel.obj.id);
+      const d = RM.getDoc(p, sel.doc.id);
+      ok = RM.indentObject(d, sel.obj.id);
+      if (ok) recordStructure(p, d, sel.obj.id, 'Demote');
     });
     if (!ok) UI.toast('No previous sibling to indent under.', 'info');
   };
@@ -715,9 +811,72 @@
     if (!sel) return;
     let ok = false;
     Store.commit('Outdent object', function (p) {
-      ok = RM.outdentObject(RM.getDoc(p, sel.doc.id), sel.obj.id);
+      const d = RM.getDoc(p, sel.doc.id);
+      ok = RM.outdentObject(d, sel.obj.id);
+      if (ok) recordStructure(p, d, sel.obj.id, 'Promote');
     });
     if (!ok) UI.toast('Object is already at the top level.', 'info');
+  };
+
+  function recordStructure(p, doc, objectId, action) {
+    const found = RM.findInDoc(doc, objectId);
+    if (!found) return;
+    RM.pushHistory(p, found.obj, state.user, { structureAction: action });
+    RM.touchDoc(doc, state.user);
+  }
+
+  const READ_ONLY_ACTIONS = ['undelete-object', 'inspector-tab', 'inspector-close', 'copy-id', 'delete-object',
+    'toggle-collapse', 'select-object', 'link-open', 'show-links'];
+
+  /* Deleted objects are read-only: lock every editing control inside the given container. */
+  UI.lockForReadOnly = function (root) {
+    root.querySelectorAll('[contenteditable="true"]').forEach(function (el) { el.setAttribute('contenteditable', 'false'); });
+    root.querySelectorAll('input, select, textarea').forEach(function (el) { el.disabled = true; });
+    root.querySelectorAll('button[data-action]').forEach(function (btn) {
+      if (READ_ONLY_ACTIONS.indexOf(btn.dataset.action) === -1) btn.disabled = true;
+    });
+  };
+
+  UI.undeleteSelected = function () {
+    const sel = UI.selectedEntry();
+    if (!sel) return;
+    const ref = sel.doc.id + '-' + sel.obj.id;
+    let restored = 0;
+    Store.commit('Restore object', function (p) {
+      const f = RM.findObject(p, ref);
+      if (!f) return;
+      const chain = [];
+      let node = RM.findInDoc(f.doc, f.obj.id);
+      while (node) {
+        chain.push(node.obj);
+        node = node.parent ? RM.findInDoc(f.doc, node.parent.id) : null;
+      }
+      chain.forEach(function (obj) {
+        if (obj.deleted !== true) return;
+        obj.deleted = false;
+        restored += 1;
+        RM.pushHistory(p, obj, state.user, { attributesChanged: { deleted: { old: true, new: false } } });
+      });
+      RM.touchDoc(f.doc, state.user);
+    });
+    UI.toast(restored ? 'Object restored' : 'Object is not deleted.', restored ? 'success' : 'info');
+  };
+
+  UI.showImportReport = function (report, name) {
+    const items = (report.repairs || []).map(function (text) {
+      return { label: 'Repaired', tone: 'amber', text: text };
+    }).concat((report.warnings || []).map(function (text) {
+      return { label: 'Check', tone: 'blue', text: text };
+    }));
+    if (!items.length) return;
+    UI.openModal({
+      title: 'Import report',
+      subtitle: name + ' opened with changes or warnings.',
+      body: '<ul class="report-list">' + items.map(function (item) {
+        return '<li><span class="badge tone-' + item.tone + '">' + item.label + '</span> ' + esc(item.text) + '</li>';
+      }).join('') + '</ul><p class="form-note">Repairs apply to the open copy. Saving the project writes them to the file.</p>',
+      footer: '<button class="btn btn-primary" data-action="modal-close">Close</button>'
+    });
   };
 
   UI.commitAttr = function (ref, attrId, value) {
@@ -728,7 +887,7 @@
       if (JSON.stringify(old) === JSON.stringify(value)) return;
       RM.flagIncomingSuspect(p, ref);
       f.obj[attrId] = value;
-      RM.pushHistory(f.obj, state.user, { attributesChanged: {} });
+      RM.pushHistory(p, f.obj, state.user, { attributesChanged: {} });
       f.obj.history[f.obj.history.length - 1].attributesChanged[attrId] = { old: old, new: value };
       RM.touchDoc(f.doc, state.user);
     });
@@ -742,7 +901,7 @@
       if (old === value) return;
       RM.flagIncomingSuspect(p, ref);
       f.obj.heading = value;
-      RM.pushHistory(f.obj, state.user, { attributesChanged: { heading: { old: old, new: value } } });
+      RM.pushHistory(p, f.obj, state.user, { attributesChanged: { heading: { old: old, new: value } } });
       RM.touchDoc(f.doc, state.user);
     });
   };
@@ -753,7 +912,7 @@
       const f = RM.findObject(p, ref);
       if (!f) return;
       RM.removeLink(f.obj, type, target);
-      RM.pushHistory(f.obj, state.user, { removedLink: { type: type, target: target } });
+      RM.pushHistory(p, f.obj, state.user, { removedLink: { type: type, target: target } });
       RM.touchDoc(f.doc, state.user);
     });
     UI.toast('Link removed', 'success');
@@ -767,7 +926,7 @@
       const link = links.find(function (l) { return RM.linkTargetId(l) === targetRef; });
       if (!link || typeof link !== 'object') return;
       RM.clearSuspect(link);
-      RM.pushHistory(source.obj, state.user, { clearedLinkSuspect: { type: type, target: targetRef } });
+      RM.pushHistory(p, source.obj, state.user, { clearedLinkSuspect: { type: type, target: targetRef } });
       RM.touchDoc(source.doc, state.user);
     });
     UI.toast('Suspect flag cleared', 'success');
@@ -780,10 +939,10 @@
       const type = state.matrix.type;
       if (RM.hasLink(f.obj, type, targetRef)) {
         RM.removeLink(f.obj, type, targetRef);
-        RM.pushHistory(f.obj, state.user, { removedLink: { type: type, target: targetRef } });
+        RM.pushHistory(p, f.obj, state.user, { removedLink: { type: type, target: targetRef } });
       } else {
         RM.addLink(f.obj, type, targetRef);
-        RM.pushHistory(f.obj, state.user, { addedLink: { type: type, target: targetRef } });
+        RM.pushHistory(p, f.obj, state.user, { addedLink: { type: type, target: targetRef } });
       }
       RM.touchDoc(f.doc, state.user);
     });
@@ -806,7 +965,7 @@
         date: RM.now(),
         author: { name: state.user.name, email: state.user.email, company: state.user.company || '' }
       });
-      RM.pushHistory(f.obj, state.user, { addedComment: text });
+      RM.pushHistory(p, f.obj, state.user, { addedComment: text });
       RM.touchDoc(f.doc, state.user);
     });
     input.value = '';
@@ -821,7 +980,7 @@
       const c = f.obj.discussion.find(function (x) { return x.guid === guid; });
       if (!c) return;
       c.resolved = !c.resolved;
-      RM.pushHistory(f.obj, state.user, { resolvedComment: c.resolved });
+      RM.pushHistory(p, f.obj, state.user, { resolvedComment: c.resolved });
       RM.touchDoc(f.doc, state.user);
     });
   };
@@ -834,7 +993,7 @@
       const c = f.obj.discussion.find(function (x) { return x.guid === guid; });
       if (!c) return;
       f.obj.discussion = f.obj.discussion.filter(function (x) { return x.guid !== guid; });
-      RM.pushHistory(f.obj, state.user, { removedComment: c.comment });
+      RM.pushHistory(p, f.obj, state.user, { removedComment: c.comment });
       RM.touchDoc(f.doc, state.user);
     });
   };
@@ -845,7 +1004,7 @@
       const f = RM.findObject(p, ref);
       if (!f) return;
       f.obj.attachments = (f.obj.attachments || []).filter(function (a) { return a !== id; });
-      RM.pushHistory(f.obj, state.user, { removedAttachment: id });
+      RM.pushHistory(p, f.obj, state.user, { removedAttachment: id });
       RM.touchDoc(f.doc, state.user);
       const stillUsed = RM.allObjects(p).some(function (entry) {
         return (entry.obj.attachments || []).includes(id);
@@ -882,7 +1041,7 @@
       pending.forEach(function (item) {
         p.attachments[item.id] = { data: item.data };
         f.obj.attachments.push(item.id);
-        RM.pushHistory(f.obj, state.user, { addedAttachment: item.id });
+        RM.pushHistory(p, f.obj, state.user, { addedAttachment: item.id });
       });
       RM.touchDoc(f.doc, state.user);
     });
@@ -909,6 +1068,7 @@
       folderHandle = result.handle;
       Store.setProject(result.project, { mode: 'folder', folderName: result.folderName });
       UI.toast('Opened folder ' + result.folderName, 'success');
+      UI.showImportReport(result.report, result.folderName);
     } catch (err) {
       if (err && err.name === 'AbortError') return;
       UI.toast(err.message || String(err), 'error');
@@ -1014,14 +1174,16 @@
   /* ===================================================================== */
 
   UI.openModal = function (opts) {
-    closeModal();
+    const returnTo = UI.els.modalRoot.firstElementChild ? UI.modalReturnFocus : document.activeElement;
+    closeModal({ replacing: true });
+    UI.modalReturnFocus = returnTo;
     const wide = opts.wide ? ' modal-wide' : '';
     UI.els.modalRoot.innerHTML =
       '<div class="modal-backdrop">' +
-      '<div class="modal' + wide + '" role="dialog" aria-modal="true">' +
-      '<div class="modal-head"><div><h2>' + esc(opts.title || '') + '</h2>' +
+      '<div class="modal' + wide + '" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
+      '<div class="modal-head"><div><h2 id="modal-title">' + esc(opts.title || '') + '</h2>' +
       (opts.subtitle ? '<p class="modal-sub">' + esc(opts.subtitle) + '</p>' : '') + '</div>' +
-      '<button class="icon-btn" data-action="modal-close" title="Close">' + UI.icon('close') + '</button></div>' +
+      '<button class="icon-btn" data-action="modal-close" title="Close" aria-label="Close dialog">' + UI.icon('close') + '</button></div>' +
       '<div class="modal-body">' + (opts.body || '') + '</div>' +
       (opts.footer ? '<div class="modal-foot">' + opts.footer + '</div>' : '') +
       '</div></div>';
@@ -1033,9 +1195,15 @@
     }, 40);
   };
 
-  function closeModal() {
+  function closeModal(opts) {
+    const hadModal = !!UI.els.modalRoot.firstElementChild;
     UI.els.modalRoot.innerHTML = '';
     UI.modalContext = {};
+    const back = UI.modalReturnFocus;
+    UI.modalReturnFocus = null;
+    if (hadModal && !(opts && opts.replacing) && back && document.body.contains(back) && typeof back.focus === 'function') {
+      back.focus();
+    }
   }
   UI.closeModal = closeModal;
 

@@ -1,4 +1,4 @@
-/* ReqForge — import/export: ReqView-compatible files and folders, HTML, CSV, Markdown. */
+/* WishList — import/export: ReqView-compatible files and folders, HTML, CSV, Markdown. */
 (function () {
   'use strict';
   const RM = (window.RM = window.RM || {});
@@ -22,6 +22,7 @@
 
   function serializeProject(project) {
     const p = RM.normalizeProject(project);
+    delete p.configFiles;
     return pretty(p);
   }
 
@@ -43,20 +44,17 @@
       if (data.documents.length && typeof data.documents[0] === 'string') {
         throw new Error('This is a project-folder configuration file. Use File → Open Project Folder instead.');
       }
-      if (!data.documents.length) throw new Error('The project does not contain any documents.');
-      return RM.normalizeProject(data);
+      return RM.importProject(data);
     }
 
     // A single ReqView document file: wrap it into a project.
     if (data && data.id && Array.isArray(data.data)) {
-      const doc = RM.normalizeProject({ documents: [data], metadata: data.metadata || {} }).documents[0];
-      const project = RM.normalizeProject({
+      return RM.importProject({
         id: RM.safeFilename(String(data.id).replace(/\.json$/i, ''), 'IMPORTED'),
         description: 'Project imported from a single ReqView document file.',
-        documents: [doc],
+        documents: [data],
         traceability: RM.defaultTraceability()
       });
-      return project;
     }
 
     throw new Error('Not a ReqView project or document file.');
@@ -86,8 +84,36 @@
       throw new Error('This browser does not support opening folders directly. Use the folder upload fallback.');
     }
     const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
-    const project = await loadProjectFromDirectory(handle);
-    return { project: project, handle: handle, folderName: handle.name };
+    const result = await loadProjectFromDirectory(handle);
+    return { project: result.project, report: result.report, handle: handle, folderName: handle.name };
+  }
+
+  /* config/*.json: dashboard.json maps to project.dashboard; other files are kept verbatim. */
+  async function readConfigDirectory(handle) {
+    const out = {};
+    let dir = null;
+    try { dir = await handle.getDirectoryHandle('config'); } catch (err) { return out; }
+    for await (const entry of dir.values()) {
+      if (entry.kind !== 'file' || !/\.json$/i.test(entry.name)) continue;
+      const file = await entry.getFile();
+      try {
+        out[entry.name] = JSON.parse(await file.text());
+      } catch (err) {
+        throw new Error('Cannot parse config/' + entry.name + ': ' + err.message);
+      }
+    }
+    return out;
+  }
+
+  function assembleProject(config, documents, attachments, configFiles) {
+    const project = Object.assign({}, config, { documents: documents, attachments: attachments });
+    const extra = {};
+    Object.keys(configFiles).forEach(function (name) {
+      if (name === 'dashboard.json') project.dashboard = configFiles[name];
+      else extra[name] = configFiles[name];
+    });
+    if (Object.keys(extra).length) project.configFiles = extra;
+    return project;
   }
 
   async function loadProjectFromDirectory(handle) {
@@ -101,7 +127,7 @@
     const config = JSON.parse(await configFile.text());
 
     if (Array.isArray(config.documents) && config.documents.length && typeof config.documents[0] === 'object') {
-      return RM.normalizeProject(config);
+      return RM.importProject(config);
     }
 
     let docsDir = null;
@@ -110,14 +136,11 @@
     const docs = [];
     const names = Array.isArray(config.documents) ? config.documents : [];
     for (const name of names) {
-      let fileHandle;
+      let fileHandle = null;
       if (docsDir) {
         try { fileHandle = await docsDir.getFileHandle(name); } catch (err) { fileHandle = null; }
       }
-      if (!fileHandle) {
-        try { fileHandle = await handle.getFileHandle('documents/' + name); } catch (err) { fileHandle = null; }
-      }
-      if (!fileHandle) continue;
+      if (!fileHandle) throw new Error('project.json lists "' + name + '", but documents/' + name + ' was not found.');
       const file = await fileHandle.getFile();
       try {
         docs.push(JSON.parse(await file.text()));
@@ -139,7 +162,8 @@
       }
     }
 
-    return RM.normalizeProject(Object.assign({}, config, { documents: docs, attachments: attachments }));
+    const configFiles = await readConfigDirectory(handle);
+    return RM.importProject(assembleProject(config, docs, attachments, configFiles));
   }
 
   async function loadFolderFromFileList(fileList) {
@@ -151,10 +175,11 @@
 
     const relative = projectFile.webkitRelativePath || projectFile.name;
     const base = relative.replace(/project\.json$/i, '');
+    const folderName = base.replace(/\/$/, '') || 'Project';
     const config = JSON.parse(await RM.readFileAsText(projectFile));
 
     if (Array.isArray(config.documents) && config.documents.length && typeof config.documents[0] === 'object') {
-      return { project: RM.normalizeProject(config), folderName: base.replace(/\/$/, '') || 'Project' };
+      return Object.assign({ folderName: folderName }, RM.importProject(config));
     }
 
     const byPath = {};
@@ -162,25 +187,28 @@
 
     const docs = [];
     for (const name of config.documents || []) {
-      const f = byPath[base + 'documents/' + name] || byPath['documents/' + name] ||
-        files.find(function (x) { return x.name === name; });
-      if (!f) continue;
+      const f = byPath[base + 'documents/' + name] || byPath['documents/' + name] || byPath[name];
+      if (!f) throw new Error('project.json lists "' + name + '", but documents/' + name + ' was not found in the folder.');
       docs.push(JSON.parse(await RM.readFileAsText(f)));
     }
     if (!docs.length) throw new Error('No document files were found in documents/.');
 
     const attachments = {};
+    const configFiles = {};
     for (const f of files) {
       const rel = f.webkitRelativePath || f.name;
-      if (!rel.startsWith(base + 'attachments/')) continue;
-      const id = f.name;
-      try { attachments[id] = { data: await RM.readFileAsDataUrl(f) }; } catch (err) { /* ignore */ }
+      if (rel.startsWith(base + 'attachments/')) {
+        try { attachments[f.name] = { data: await RM.readFileAsDataUrl(f) }; } catch (err) { /* ignore */ }
+      } else if (rel.startsWith(base + 'config/') && /\.json$/i.test(f.name)) {
+        try {
+          configFiles[f.name] = JSON.parse(await RM.readFileAsText(f));
+        } catch (err) {
+          throw new Error('Cannot parse config/' + f.name + ': ' + err.message);
+        }
+      }
     }
 
-    return {
-      project: RM.normalizeProject(Object.assign({}, config, { documents: docs, attachments: attachments })),
-      folderName: base.replace(/\/$/, '') || 'Project'
-    };
+    return Object.assign({ folderName: folderName }, RM.importProject(assembleProject(config, docs, attachments, configFiles)));
   }
 
   async function writeTextFile(dirHandle, name, text) {
@@ -235,9 +263,14 @@
       }
     }
 
-    if (project.dashboard) {
+    const configFiles = Object.assign({}, project.configFiles || {});
+    if (project.dashboard) configFiles['dashboard.json'] = project.dashboard;
+    const configNames = Object.keys(configFiles);
+    if (configNames.length) {
       const configDir = await dirHandle.getDirectoryHandle('config', { create: true });
-      await writeTextFile(configDir, 'dashboard.json', pretty(project.dashboard));
+      for (const name of configNames) {
+        await writeTextFile(configDir, name, pretty(configFiles[name]));
+      }
     }
 
     return config;
@@ -310,6 +343,7 @@
     const html = [];
     function walk(list, depth) {
       (list || []).forEach(function (obj) {
+        if (obj.deleted === true) return;
         if (obj.heading) {
           const level = Math.min(2 + depth, 5);
           html.push('<h' + level + ' id="' + RM.escapeHtml(doc.id + '-' + obj.id) + '">' +
@@ -369,7 +403,7 @@
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + RM.escapeHtml(project.id) + ' — Requirements Specification</title>' +
       '<style>' + reportCss() + '</style></head><body>' +
-      '<header class="cover"><div class="cover-mark">ReqForge</div>' +
+      '<header class="cover"><div class="cover-mark">WishList</div>' +
       '<h1>' + RM.escapeHtml(project.id) + '</h1>' +
       '<p class="lede">' + RM.escapeHtml(project.description || '') + '</p>' +
       '<dl class="meta"><div><dt>Project</dt><dd>' + RM.escapeHtml(project.id) + '</dd></div>' +
@@ -378,7 +412,7 @@
       '</header>' +
       '<nav class="toc"><h2>Contents</h2><ol>' + toc + '</ol></nav>' +
       '<main>' + body + '</main>' +
-      '<footer class="report-foot">Generated by ReqForge — Git-native requirements management. ' +
+      '<footer class="report-foot">Generated by WishList — Git-native requirements management. ' +
       'Data format compatible with ReqView 2.22.</footer>' +
       '</body></html>';
   }
@@ -426,7 +460,7 @@
       'figcaption{font-size:11px;color:var(--muted);margin-top:4px}',
       '.report-foot{max-width:1180px;margin:0 auto 48px;padding:0 9vw;color:var(--muted);font-size:12px}',
       '.muted{color:var(--muted)}',
-      '@media print{body{background:#fff}main,.toc{border:0;max-width:none;padding:0;margin:0}.cover{print-color-adjust:exact;-webkit-print-color-adjust:exact}.req{break-inside:avoid}}'
+      '@media print{body{background:#fff}main,.toc{border:0;max-width:none;padding:0;margin:0}.cover{print-color-adjust:exact;-webkit-print-color-adjust:exact}.req,.attrs,.links,.section-text{break-inside:avoid}h2,h3,h4{break-after:avoid}@page{margin:16mm}}'
     ].join('\n');
   }
 
@@ -435,6 +469,7 @@
     const defs = RM.docAttrDefs(doc);
     function walk(list, depth, path) {
       (list || []).forEach(function (obj) {
+        if (obj.deleted === true) return;
         const nextPath = obj.heading ? path.concat([obj.heading]) : path;
         rows.push({ obj: obj, depth: depth, path: nextPath });
         if (obj.children) walk(obj.children, depth + 1, nextPath);
@@ -500,12 +535,13 @@
     const ids = docIds && docIds.length ? docIds : project.documents.map(function (d) { return d.id; });
     const docs = ids.map(function (id) { return docById(project, id); }).filter(Boolean);
     const out = ['# ' + project.id, '', project.description || '', '',
-      '_Generated by ReqForge on ' + RM.formatDateTime(RM.now()) + '_', ''];
+      '_Generated by WishList on ' + RM.formatDateTime(RM.now()) + '_', ''];
 
     docs.forEach(function (doc) {
       out.push('---', '', '# ' + doc.name + ' (' + doc.id + ')', '');
       function walk(list, depth) {
         (list || []).forEach(function (obj) {
+          if (obj.deleted === true) return;
           if (obj.heading) {
             out.push('', '#'.repeat(Math.min(depth + 2, 6)) + ' ' + obj.heading, '');
             if (obj.text) out.push(RM.stripHtml(obj.text), '');

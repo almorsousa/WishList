@@ -1,0 +1,3 @@
+# Downloaded ReqView JSON schemas (tools/validate_reqview.py --fetch)
+tools/schemas/
+__pycache__/

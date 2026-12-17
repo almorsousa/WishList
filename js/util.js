@@ -1,9 +1,9 @@
-/* ReqForge — shared utilities. Classic script, no build step. */
+/* WishList — shared utilities. Classic script, no build step. */
 (function () {
   'use strict';
   const RM = (window.RM = window.RM || {});
 
-  RM.VERSION = '0.1.9';
+  RM.VERSION = '0.3.0';
 
   RM.uid = function () {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {

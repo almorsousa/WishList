@@ -1,4 +1,4 @@
-/* ReqForge — application store: state, undo/redo, autosave, baselines. */
+/* WishList — application store: state, undo/redo, autosave, baselines. */
 (function () {
   'use strict';
   const RM = (window.RM = window.RM || {});
@@ -37,7 +37,7 @@
   function emit(type, payload) {
     listeners.forEach(function (fn) {
       try { fn(type, payload || {}); } catch (err) {
-        if (window.console) console.error('[ReqForge] listener failed', err);
+        if (window.console) console.error('[WishList] listener failed', err);
       }
     });
   }
@@ -115,6 +115,7 @@
 
     ensureSelection();
     ensureMatrix();
+    loadBaselines();
   }
 
   function ensureSelection() {
@@ -127,8 +128,8 @@
   function ensureMatrix() {
     const docs = state.project.documents.map(function (d) { return d.id; });
     if (!docs.includes(state.matrix.sourceDoc)) state.matrix.sourceDoc = docs[0] || null;
-    if (!docs.includes(state.matrix.targetDoc)) {
-      state.matrix.targetDoc = docs.find(function (d) { return d !== state.matrix.sourceDoc; }) || docs[0] || null;
+    if (!docs.includes(state.matrix.targetDoc) || state.matrix.targetDoc === state.matrix.sourceDoc) {
+      state.matrix.targetDoc = docs.find(function (d) { return d !== state.matrix.sourceDoc; }) || state.matrix.sourceDoc || null;
     }
     if (!state.project.traceability[state.matrix.type]) {
       state.matrix.type = Object.keys(state.project.traceability)[0] || 'reference';
@@ -148,6 +149,8 @@
     const result = fn(state.project);
     const after = snapshot();
     if (before === after) return result;
+    ensureSelection();
+    ensureMatrix();
     pushUndo(label || 'Edit', before);
     state.dirty = true;
     persistSoon();
@@ -320,43 +323,104 @@
 
   /* ---------------- baselines ---------------- */
 
-  function listBaselines() {
+  /* Baselines are full project copies, kept in IndexedDB so they do not compete with the
+     working copy for the localStorage quota. The list is held in memory for synchronous use. */
+  const BASELINE_DB = 'reqforge';
+  const BASELINE_STORE = 'baselines';
+  const BASELINE_LIMIT = 20;
+  let baselines = [];
+
+  function openBaselineDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('IndexedDB is not available in this browser.')); return; }
+      const req = window.indexedDB.open(BASELINE_DB, 1);
+      req.onupgradeneeded = function () {
+        req.result.createObjectStore(BASELINE_STORE, { keyPath: 'id' });
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error('Baseline storage cannot be opened.')); };
+    });
+  }
+
+  function baselineTx(mode, work) {
+    return openBaselineDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        const tx = db.transaction(BASELINE_STORE, mode);
+        const request = work(tx.objectStore(BASELINE_STORE));
+        tx.oncomplete = function () { db.close(); resolve(request ? request.result : undefined); };
+        tx.onerror = function () { db.close(); reject(tx.error || new Error('Baseline storage failed.')); };
+        tx.onabort = function () { db.close(); reject(tx.error || new Error('Baseline storage was aborted.')); };
+      });
+    });
+  }
+
+  function byNewest(a, b) {
+    return String(b.createdOn || '').localeCompare(String(a.createdOn || ''));
+  }
+
+  function readLegacyBaselines() {
     try {
-      const raw = localStorage.getItem(BASELINE_KEY);
-      const list = raw ? JSON.parse(raw) : [];
+      const list = JSON.parse(localStorage.getItem(BASELINE_KEY) || '[]');
       return Array.isArray(list) ? list : [];
     } catch (err) {
       return [];
     }
   }
 
-  function writeBaselines(list) {
-    try {
-      localStorage.setItem(BASELINE_KEY, JSON.stringify(list));
-      return true;
-    } catch (err) {
-      return false;
-    }
+  function loadBaselines() {
+    const legacy = readLegacyBaselines();
+    return baselineTx('readonly', function (store) { return store.getAll(); })
+      .then(function (list) {
+        baselines = (list || []).sort(byNewest);
+        if (!legacy.length) return null;
+        const known = new Set(baselines.map(function (b) { return b.id; }));
+        const missing = legacy.filter(function (b) { return b && !known.has(b.id); });
+        return baselineTx('readwrite', function (store) {
+          missing.forEach(function (b) { store.put(b); });
+          return null;
+        }).then(function () {
+          baselines = baselines.concat(missing).sort(byNewest);
+          localStorage.removeItem(BASELINE_KEY);
+        });
+      })
+      .catch(function (err) {
+        baselines = legacy.slice().sort(byNewest);
+        emit('baseline-error', { error: err, loadFailed: true });
+      })
+      .then(function () { emit('baselines'); });
+  }
+
+  function persistBaseline(baseline) {
+    baselineTx('readwrite', function (store) { return store.put(baseline); })
+      .catch(function (err) { emit('baseline-error', { error: err }); });
+  }
+
+  function forgetBaseline(id) {
+    baselineTx('readwrite', function (store) { return store.delete(id); })
+      .catch(function (err) { emit('baseline-error', { error: err }); });
+  }
+
+  function listBaselines() {
+    return baselines.slice();
   }
 
   function createBaseline(name) {
-    const list = listBaselines();
     const baseline = {
       id: RM.uid(),
-      name: name || ('Baseline ' + (list.length + 1)),
+      name: name || ('Baseline ' + (baselines.length + 1)),
       createdOn: RM.now(),
       createdBy: Object.assign({}, state.user),
       project: RM.deepClone(state.project)
     };
-    list.unshift(baseline);
-    while (list.length > 20) list.pop();
-    if (!writeBaselines(list)) return null;
+    baselines.unshift(baseline);
+    while (baselines.length > BASELINE_LIMIT) forgetBaseline(baselines.pop().id);
+    persistBaseline(baseline);
     emit('baselines');
     return baseline;
   }
 
   function restoreBaseline(id) {
-    const baseline = listBaselines().find(function (b) { return b.id === id; });
+    const baseline = baselines.find(function (b) { return b.id === id; });
     if (!baseline) return false;
     const before = snapshot();
     pushUndo('Restore baseline ' + baseline.name, before);
@@ -370,13 +434,13 @@
   }
 
   function deleteBaseline(id) {
-    const list = listBaselines().filter(function (b) { return b.id !== id; });
-    writeBaselines(list);
+    baselines = baselines.filter(function (b) { return b.id !== id; });
+    forgetBaseline(id);
     emit('baselines');
   }
 
   function exportBaseline(id) {
-    const baseline = listBaselines().find(function (b) { return b.id === id; });
+    const baseline = baselines.find(function (b) { return b.id === id; });
     if (!baseline) return null;
     return { baseline: baseline, project: RM.normalizeProject(RM.deepClone(baseline.project)) };
   }

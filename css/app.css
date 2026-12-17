@@ -1,4 +1,4 @@
-/* ReqForge — base layout, chrome, table, inspector. */
+/* WishList — base layout, chrome, table, inspector. */
 :root {
   --bg: #f3f6fb;
   --panel: #ffffff;
@@ -74,6 +74,10 @@ kbd {
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .hidden { display: none !important; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 
 /* ---------------- app shell ---------------- */
 #app { display: flex; flex-direction: column; height: 100vh; }
@@ -245,6 +249,7 @@ kbd {
   padding: 5px 7px; font-size: 12px; height: 31px; max-width: 190px;
 }
 .toolbar-icon { margin-left: 2px; }
+.drawer-toggle { display: none; margin-right: 2px; }
 
 #view { flex: 1; overflow: auto; min-height: 0; }
 #inspector {
@@ -267,6 +272,14 @@ kbd {
 .req-row:hover td { background: var(--panel-2); }
 .req-row.selected td { background: var(--accent-soft); }
 .req-row.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.req-row:focus { outline: none; }
+.req-row:focus-visible td { box-shadow: inset 0 2px 0 var(--accent), inset 0 -2px 0 var(--accent); }
+.req-row.is-deleted td { color: var(--faint); }
+.req-row.is-deleted .section-title, .req-row.is-deleted .req-text { text-decoration: line-through; }
+.row-badge.deleted {
+  color: var(--red); background: var(--red-soft); font-size: 10px; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px;
+}
 .section-row td { background: var(--panel-2); }
 .section-row:hover td { background: var(--panel-3); }
 .col-num { color: var(--faint); font-family: var(--mono); font-size: 10.5px; text-align: right; }
@@ -360,6 +373,12 @@ button.link-chip:hover { border-color: var(--accent-line); color: var(--accent-2
 }
 .inspector-scroll { flex: 1; overflow: auto; min-height: 0; }
 .inspector-body-inner { padding: 12px; }
+.deleted-banner {
+  display: flex; align-items: center; gap: 8px; margin: 12px 12px 0; padding: 9px 10px;
+  border-radius: 8px; background: var(--red-soft); color: var(--red); font-size: 12.5px;
+}
+.deleted-banner .icon { width: 16px; height: 16px; flex: none; }
+.deleted-banner span { flex: 1; min-width: 0; }
 .inspector-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 48px 28px; color: var(--muted); height: 100%; gap: 8px; }
 .inspector-empty .icon { width: 32px; height: 32px; color: var(--faint); }
 .inspector-empty h3 { margin: 4px 0 0; font-size: 15px; color: var(--text); }
@@ -479,8 +498,21 @@ button.link-chip:hover { border-color: var(--accent-line); color: var(--accent-2
   .brand-name { display: none; }
 }
 @media (max-width: 760px) {
-  #sidebar { display: none; }
+  #app-header { height: auto; flex-wrap: wrap; row-gap: 4px; padding: 6px 8px; }
+  .menubar { order: 3; flex: 1 0 100%; width: 100%; }
+  .menu-btn { padding: 6px 8px; }
+  .header-actions { margin-left: auto; }
+  .header-actions .btn { padding: 6px 8px; }
+  .header-actions .btn span { display: none; }
+  .avatar { display: none; }
   .header-project { display: none; }
+  #sidebar { display: none; }
+  body.sidebar-open #sidebar {
+    display: flex; position: fixed; top: 0; bottom: 0; left: 0; z-index: 70;
+    width: min(288px, 86vw); box-shadow: var(--shadow);
+  }
+  #inspector { top: 0; }
+  .drawer-toggle { display: inline-flex; }
   .toolbar-note { display: none; }
   .search-box { min-width: 150px; }
 }

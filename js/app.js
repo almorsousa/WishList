@@ -1,4 +1,4 @@
-/* ReqForge — bootstrap. */
+/* WishList — bootstrap. */
 (function () {
   'use strict';
   const RM = window.RM;

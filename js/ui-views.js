@@ -1,4 +1,4 @@
-/* ReqForge — documents table and inspector (shell + details). */
+/* WishList — documents table and inspector (shell + details). */
 (function () {
   'use strict';
   const RM = window.RM;
@@ -85,24 +85,33 @@
       '<th class="col-links">Links</th>' +
       '</tr></thead>';
 
-    const body = items.map(function (item) { return rowHtml(doc, item, attrs); }).join('');
+    const dead = RM.deletedKeys(doc);
+    const rowRefs = items.map(function (item) { return doc.id + '-' + item.obj.id; });
+    const focusRef = rowRefs.indexOf(state.selectedId) !== -1 ? state.selectedId : (rowRefs[0] || null);
+    const body = items.map(function (item) {
+      const ref = doc.id + '-' + item.obj.id;
+      return rowHtml(doc, item, attrs, dead.has(doc.id + ':' + item.obj.id), ref === focusRef);
+    }).join('');
 
     UI.els.view.innerHTML =
       '<div class="doc-view">' +
       (f.active ? '<div class="filter-summary">' + UI.icon('search') +
         '<span>Showing <strong>' + items.length + '</strong> of ' + total + ' objects</span>' +
         '<button class="mini-btn" data-action="clear-filters">Clear filters</button></div>' : '') +
-      '<div class="table-wrap"><table class="req-table"><colgroup>' +
+      '<div class="table-wrap"><table class="req-table" role="grid" aria-label="' + esc(doc.name) + ' requirements"><colgroup>' +
       '<col style="width:52px"><col style="width:96px"><col>' +
       attrs.map(function () { return '<col style="width:132px">'; }).join('') +
       '<col style="width:180px"></colgroup>' + head + '<tbody>' + body + '</tbody></table></div>' +
       (items.length ? '' : '<div class="table-empty">' + UI.icon('search') + '<p>No objects match the current filter.</p><button class="mini-btn" data-action="clear-filters">Clear filters</button></div>') +
       '</div>';
 
+    UI.els.view.querySelectorAll('tr.is-deleted').forEach(function (tr) {
+      tr.querySelectorAll('input, select').forEach(function (el) { el.disabled = true; });
+    });
     ensureSelectedVisible();
   };
 
-  function rowHtml(doc, item, attrs) {
+  function rowHtml(doc, item, attrs, dead, focusable) {
     const obj = item.obj;
     const ref = doc.id + '-' + obj.id;
     const selected = state.selectedId === ref;
@@ -120,8 +129,11 @@
     if (attachments) badges += '<span class="row-badge" title="' + attachments + ' attachment(s)">' + UI.icon('paperclip') + attachments + '</span>';
     if (comments) badges += '<span class="row-badge" title="' + comments + ' open comment(s)">' + UI.icon('comment') + comments + '</span>';
     if (suspect) badges += '<span class="row-badge suspect" title="Incoming link is suspect">' + UI.icon('alert') + '</span>';
+    if (dead) badges += '<span class="row-badge deleted" title="Marked as deleted">Deleted</span>';
 
-    return '<tr class="req-row' + (isSection ? ' section-row' : '') + (selected ? ' selected' : '') + '" data-action="select-object" data-id="' + ref + '">' +
+    return '<tr class="req-row' + (isSection ? ' section-row' : '') + (selected ? ' selected' : '') + (dead ? ' is-deleted' : '') +
+      '" role="row" tabindex="' + (focusable ? '0' : '-1') + '" aria-selected="' + (selected ? 'true' : 'false') +
+      '" data-action="select-object" data-id="' + ref + '">' +
       '<td class="col-num">' + item.number + '</td>' +
       '<td class="col-id">' + (isSection ? '' : '<span class="id-chip">' + ref + '</span>') + '</td>' +
       '<td class="col-desc"><div class="desc-inner" style="padding-left:' + indent + 'px">' +
@@ -177,13 +189,19 @@
   }
 
   V.refreshSelection = function () {
-    UI.els.view.querySelectorAll('tr.req-row.selected').forEach(function (tr) { tr.classList.remove('selected'); });
-    if (!state.selectedId) return;
-    const row = UI.els.view.querySelector('tr[data-id="' + state.selectedId + '"]');
-    if (row) {
-      row.classList.add('selected');
-      row.scrollIntoView({ block: 'nearest' });
-    }
+    const rows = Array.from(UI.els.view.querySelectorAll('tr.req-row'));
+    const hit = rows.find(function (tr) { return tr.dataset.id === state.selectedId; }) || null;
+    rows.forEach(function (tr) {
+      tr.classList.remove('selected');
+      tr.setAttribute('aria-selected', 'false');
+      tr.tabIndex = -1;
+    });
+    const stop = hit || rows[0];
+    if (stop) stop.tabIndex = 0;
+    if (!hit) return;
+    hit.classList.add('selected');
+    hit.setAttribute('aria-selected', 'true');
+    hit.scrollIntoView({ block: 'nearest' });
   };
 
   /* ===================================================================== */
@@ -219,6 +237,7 @@
     const commentsCount = (obj.discussion || []).length;
     const historyCount = (obj.history || []).length;
 
+    const dead = RM.deletedKeys(sel.doc).has(sel.doc.id + ':' + sel.obj.id);
     const tab = UI.inspectorTab;
     let body = '';
     if (tab === 'links') body = V.linksTab(sel, ref);
@@ -237,19 +256,29 @@
       '<button class="icon-btn danger" data-action="delete-object" title="Delete object">' + UI.icon('trash') + '</button>' +
       '<button class="icon-btn" data-action="inspector-close" title="Close inspector">' + UI.icon('close') + '</button>' +
       '</div></div>' +
-      '<div class="inspector-tabs">' +
+      '<div class="inspector-tabs" role="tablist" aria-label="Object details">' +
       tabBtn('details', 'Details', 0, tab) +
       tabBtn('links', 'Links', outCount, tab) +
       tabBtn('files', 'Files', filesCount, tab) +
       tabBtn('discussion', 'Discussion', commentsCount, tab) +
       tabBtn('history', 'History', historyCount, tab) +
       '</div>' +
-      '<div class="inspector-scroll">' + body + '</div>';
+      '<div class="inspector-scroll" role="tabpanel" aria-labelledby="inspector-tab-' + tab + '">' +
+      (dead ? deletedBanner(ref) : '') + body + '</div>';
+    if (dead) UI.lockForReadOnly(UI.els.inspector);
   };
 
   function tabBtn(id, label, count, active) {
-    return '<button class="inspector-tab' + (active === id ? ' active' : '') + '" data-action="inspector-tab" data-tab="' + id + '">' +
+    return '<button class="inspector-tab' + (active === id ? ' active' : '') + '" role="tab" id="inspector-tab-' + id +
+      '" aria-selected="' + (active === id ? 'true' : 'false') + '" tabindex="' + (active === id ? '0' : '-1') +
+      '" data-action="inspector-tab" data-tab="' + id + '">' +
       label + (count ? ' <span class="tab-count">' + count + '</span>' : '') + '</button>';
+  }
+
+  function deletedBanner(ref) {
+    return '<div class="deleted-banner">' + UI.icon('trash') +
+      '<span>' + esc(ref) + ' is marked as deleted. It is read-only until you restore it.</span>' +
+      '<button class="mini-btn" data-action="undelete-object">Restore</button></div>';
   }
 
   /* ===================================================================== */
@@ -383,7 +412,7 @@
       if (!f) return;
       RM.flagIncomingSuspect(p, ref);
       f.obj.text = clean;
-      RM.pushHistory(f.obj, state.user, {
+      RM.pushHistory(p, f.obj, state.user, {
         attributesChanged: {
           text: { old: RM.truncate(old, 80), new: RM.truncate(clean, 80) }
         }

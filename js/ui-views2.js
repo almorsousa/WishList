@@ -1,4 +1,4 @@
-/* ReqForge — inspector tabs, matrix, dashboard, baselines, activity. */
+/* WishList — inspector tabs, matrix, dashboard, baselines, activity. */
 (function () {
   'use strict';
   const RM = window.RM;
@@ -29,6 +29,7 @@
           '<span class="id-chip">' + esc(info.id) + '</span>' +
           '<span class="link-item-title">' + esc(info.title || '(missing)') + '</span></button>' +
           (suspect ? '<span class="badge suspect">suspect</span>' : '') +
+          (suspect ? '<button class="mini-btn warn" data-action="clear-suspect" data-source="' + esc(ref) + '" data-type="' + esc(type) + '" data-target="' + esc(info.id) + '">Clear</button>' : '') +
           '<button class="mini-icon" data-action="link-remove" data-type="' + esc(type) + '" data-target="' + esc(info.id) + '" title="Remove link">×</button>' +
           '</div>';
       }).join('');
@@ -137,7 +138,7 @@
 
   V.historyTab = function (sel, ref) {
     const history = (sel.obj.history || []).slice().reverse();
-    const enabled = !state.project.metadata || state.project.metadata.saveHistory !== false;
+    const enabled = RM.historyEnabled(state.project);
     const items = history.map(function (h) {
       const user = h.changedBy || { name: 'Unknown' };
       return '<div class="history-item">' +
@@ -171,9 +172,9 @@
     }
 
     const sourceObjs = [];
-    RM.walkDoc(sourceDoc, function (obj) { if (!obj.heading) sourceObjs.push(obj); });
+    RM.walkLive(sourceDoc, function (obj) { if (!obj.heading) sourceObjs.push(obj); });
     const targetObjs = [];
-    RM.walkDoc(targetDoc, function (obj) { if (!obj.heading) targetObjs.push(obj); });
+    RM.walkLive(targetDoc, function (obj) { if (!obj.heading) targetObjs.push(obj); });
 
     if (!sourceObjs.length || !targetObjs.length) {
       UI.els.view.innerHTML = '<div class="empty-state"><div class="empty-icon">' + UI.icon('matrix') + '</div><h2>No requirements to compare</h2><p>The selected documents need requirement objects (not only sections).</p></div>';
@@ -247,13 +248,26 @@
 
     const events = RM.recentActivity(project, 8);
     const recent = events.map(activityRow).join('');
+    const suspects = RM.suspectEntries(project);
+    const suspectRows = suspects.slice(0, 40).map(function (s) {
+      return '<div class="activity-item">' + UI.icon('alert') +
+        '<div class="activity-main"><div class="activity-line"><button class="ref-link" data-action="link-open" data-target="' + esc(s.sourceRef) + '">' + esc(s.sourceRef) + '</button> ' +
+        esc(RM.linkTypeConfig(project, s.type).name) + ' → <button class="ref-link" data-action="link-open" data-target="' + esc(s.targetRef) + '">' + esc(s.targetRef) + '</button></div>' +
+        '<div class="activity-meta">' + esc(RM.truncate(s.sourceTitle, 70)) + ' → ' + esc(RM.truncate(s.targetTitle, 70)) + '</div></div>' +
+        '<button class="mini-btn warn" data-action="clear-suspect" data-source="' + esc(s.sourceRef) + '" data-type="' + esc(s.type) + '" data-target="' + esc(s.targetRef) + '">Clear</button></div>';
+    }).join('');
+    const suspectPanel = '<div class="dash-panel dash-suspect"><div class="panel-head"><h2>Suspect links</h2><span class="muted small">' +
+      (suspects.length ? suspects.length + ' to review' : 'none to review') + '</span></div>' +
+      (suspectRows || '<p class="muted">Every link points at an unchanged target.</p>') +
+      (suspects.length > 40 ? '<p class="muted small">Showing 40 of ' + suspects.length + '.</p>' : '') + '</div>';
 
     UI.els.view.innerHTML =
       '<div class="dashboard-view">' +
-      '<div class="dash-hero"><div><span class="matrix-kicker">Project overview</span><h1>' + esc(project.id) + '</h1>' +
+      '<div class="dash-hero"><div><span class="matrix-kicker">Project overview</span><h2>' + esc(project.id) + '</h2>' +
       '<p>' + esc(project.description || '') + '</p></div>' +
       '<div class="dash-hero-meta"><span>' + esc(docs.length) + ' documents</span><span>' + esc(stats.objects) + ' objects</span><span>' + esc(stats.attachments) + ' attachments</span></div></div>' +
       '<div class="dash-cards">' + cards + '</div>' +
+      suspectPanel +
       '<div class="dash-grid"><div class="dash-panel"><div class="panel-head"><h2>Requirements coverage</h2><span class="muted small">Across all documents</span></div>' +
       '<div class="coverage-grid">' + coverage + '</div></div>' +
       '<div class="dash-panel"><div class="panel-head"><h2>Recent activity</h2><button class="mini-btn" data-action="view-activity">View all</button></div>' +

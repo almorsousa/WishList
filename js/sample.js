@@ -1,4 +1,4 @@
-/* ReqForge — built-in demonstration project (mirrors the ReqView DEMO idea). */
+/* WishList — built-in demonstration project (mirrors the ReqView DEMO idea). */
 (function () {
   'use strict';
   const RM = (window.RM = window.RM || {});
@@ -7,7 +7,7 @@
     const user = { name: 'Ada Reviewer', email: 'ada@example.com', company: 'Acme Systems' };
     const p = RM.newProject({
       id: 'DEMO',
-      description: 'Demonstration project for the ReqForge requirements workbench: user needs, software requirements, verification tests, information-security risks and architecture, linked end to end.'
+      description: 'Demonstration project for the WishList requirements workbench: user needs, software requirements, verification tests, information-security risks and architecture, linked end to end.'
     });
 
     const needs = RM.newDocument({ id: 'NEEDS', name: 'User Needs', attributes: RM.attributeTemplates.needs() }, user);
@@ -19,10 +19,10 @@
     p.documents.push(needs, srs, tests, risks, arch);
 
     function sec(doc, parent, heading, text) {
-      return RM.createObject(doc, { heading: heading, text: text || '' }, parent ? parent.id : null, user);
+      return RM.createObject(doc, { heading: heading, text: text || '' }, parent ? parent.id : null, user, p);
     }
     function req(doc, parent, text, attrs, links) {
-      const o = RM.createObject(doc, { text: text, attributes: attrs || {}, links: links || {} }, parent ? parent.id : null, user);
+      const o = RM.createObject(doc, { text: text, attributes: attrs || {}, links: links || {} }, parent ? parent.id : null, user, p);
       return o;
     }
     function targetRef(target) {
@@ -113,7 +113,7 @@
     const r5 = req(risks, rSec, 'A user could delete a requirement that is referenced by test cases.', { severity: 'Medium', likelihood: 'Medium', status: 'Mitigated', action: 'Deleting an object removes dangling incoming links and is undoable.' });
 
     /* ---------------- ARCH ---------------- */
-    const aSec = sec(arch, null, 'Architecture', 'High-level architecture of the ReqForge workbench.');
+    const aSec = sec(arch, null, 'Architecture', 'High-level architecture of the WishList workbench.');
     const a1 = req(arch, aSec, 'Browser UI — HTML/CSS/JavaScript single-page application with no build step.', { type: 'Component', status: 'Implemented', technology: 'Vanilla JS' });
     const a2 = req(arch, aSec, 'Project store — in-memory model, snapshot undo/redo and debounced local-storage autosave.', { type: 'Component', status: 'Implemented', technology: 'JavaScript' });
     const a3 = req(arch, aSec, 'Import/export adapter — ReqView project files and folders, HTML, CSV and Markdown.', { type: 'Module', status: 'Implemented', technology: 'JavaScript' });
@@ -178,23 +178,23 @@
     link(a5, 'implement', s21);
 
     /* ---------------- HISTORY DETAIL ---------------- */
-    RM.pushHistory(s2, user, {
+    RM.pushHistory(p, s2, user, {
       changedOn: '2025-02-11T09:12:00.000Z',
       attributesChanged: { status: { old: 'Draft', new: 'Approved' } }
     });
-    RM.pushHistory(s2, user, {
+    RM.pushHistory(p, s2, user, {
       changedOn: '2025-03-04T14:35:00.000Z',
       attributesChanged: { status: { old: 'Approved', new: 'Verified' } }
     });
-    RM.pushHistory(s6, user, {
+    RM.pushHistory(p, s6, user, {
       changedOn: '2025-04-18T11:05:00.000Z',
       attributesChanged: { status: { old: 'In Review', new: 'Verified' } }
     });
-    RM.pushHistory(s13, user, {
+    RM.pushHistory(p, s13, user, {
       changedOn: '2025-05-02T16:20:00.000Z',
       attributesChanged: { status: { old: 'Draft', new: 'Approved' } }
     });
-    RM.pushHistory(r3, user, {
+    RM.pushHistory(p, r3, user, {
       changedOn: '2025-05-06T08:45:00.000Z',
       attributesChanged: { status: { old: 'Open', new: 'Open' } }
     });

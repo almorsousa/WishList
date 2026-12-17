@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="ReqForge — an offline-first, Git-native requirements management workbench for HW/SW and systems engineering.">
-<title>ReqForge — Requirements Management</title>
-<link rel="stylesheet" href="css/app.css?v=0.1.9">
-<link rel="stylesheet" href="css/components.css?v=0.1.9">
+<meta name="description" content="WishList — an offline-first, Git-native requirements management workbench for HW/SW and systems engineering.">
+<title>WishList — Requirements Management</title>
+<link rel="stylesheet" href="css/app.css?v=0.3.0">
+<link rel="stylesheet" href="css/components.css?v=0.3.0">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -49,7 +49,7 @@
   <header id="app-header">
     <div class="brand">
       <span class="brand-mark"><svg class="icon"><use href="#i-logo"></use></svg></span>
-      <span class="brand-name">ReqForge</span>
+      <span class="brand-name">WishList</span>
     </div>
     <nav class="menubar" aria-label="Main menu">
       <div class="menu" data-menu="file">
@@ -113,20 +113,20 @@
           <button data-action="git-guide">Git Workflow</button>
           <button data-action="compat">ReqView Compatibility</button>
           <hr>
-          <button data-action="about">About ReqForge</button>
+          <button data-action="about">About WishList</button>
         </div>
       </div>
     </nav>
     <div class="header-project">
       <span id="header-project-name" class="header-project-name"></span>
-      <span id="header-save-state" class="save-state"></span>
+      <span id="header-save-state" class="save-state" aria-live="polite"></span>
     </div>
     <div class="header-actions">
       <button class="btn btn-ghost" data-action="undo" title="Undo (Ctrl+Z)" id="btn-undo"><svg class="icon"><use href="#i-undo"></use></svg></button>
       <button class="btn btn-ghost" data-action="redo" title="Redo (Ctrl+Y)" id="btn-redo"><svg class="icon"><use href="#i-redo"></use></svg></button>
       <span class="header-divider"></span>
-      <button class="btn btn-secondary" data-action="export"><svg class="icon"><use href="#i-download"></use></svg><span>Export</span></button>
-      <button class="btn btn-primary" data-action="save"><svg class="icon"><use href="#i-save"></use></svg><span>Save</span></button>
+      <button class="btn btn-secondary" data-action="export" aria-label="Export"><svg class="icon"><use href="#i-download"></use></svg><span>Export</span></button>
+      <button class="btn btn-primary" data-action="save" aria-label="Save project"><svg class="icon"><use href="#i-save"></use></svg><span>Save</span></button>
       <button class="avatar" data-action="project-settings" id="user-avatar" title="User settings">U</button>
     </div>
   </header>
@@ -158,15 +158,15 @@
 <input type="file" id="folder-input" webkitdirectory multiple hidden>
 <input type="file" id="attachment-input" multiple hidden>
 
-<script src="js/util.js?v=0.1.9"></script>
-<script src="js/model.js?v=0.1.9"></script>
-<script src="js/sample.js?v=0.1.9"></script>
-<script src="js/store.js?v=0.1.9"></script>
-<script src="js/io.js?v=0.1.9"></script>
-<script src="js/ui.js?v=0.1.9"></script>
-<script src="js/ui-views.js?v=0.1.9"></script>
-<script src="js/ui-views2.js"></script>
-<script src="js/ui-dialogs.js?v=0.1.9"></script>
-<script src="js/app.js?v=0.1.9"></script>
+<script src="js/util.js?v=0.3.0"></script>
+<script src="js/model.js?v=0.3.0"></script>
+<script src="js/sample.js?v=0.3.0"></script>
+<script src="js/store.js?v=0.3.0"></script>
+<script src="js/io.js?v=0.3.0"></script>
+<script src="js/ui.js?v=0.3.0"></script>
+<script src="js/ui-views.js?v=0.3.0"></script>
+<script src="js/ui-views2.js?v=0.3.0"></script>
+<script src="js/ui-dialogs.js?v=0.3.0"></script>
+<script src="js/app.js?v=0.3.0"></script>
 </body>
 </html>

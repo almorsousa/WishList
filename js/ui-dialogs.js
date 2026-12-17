@@ -1,4 +1,4 @@
-/* ReqForge — dialogs: project/document settings, link picker, export, help. */
+/* WishList — dialogs: project/document settings, link picker, export, help. */
 (function () {
   'use strict';
   const RM = window.RM;
@@ -208,7 +208,7 @@
         '<label class="field"><span class="field-label">Document ID</span><input value="' + esc(doc.id) + '" readonly></label>' +
         '<label class="field"><span class="field-label">Document name</span><input id="ds-name" value="' + esc(doc.name) + '"></label>' +
         '</div><p class="form-note">The ID is immutable because it prefixes every object ID and all traceability links.</p></div>' +
-        '<div class="settings-section"><div class="section-title-row"><div><h3>Custom attributes</h3><p class="form-note">Attributes add columns to the document table and fields to the inspector.</p></div>' +
+        '<div class="settings-section"><div class="section-title-row"><div><h3>Custom attributes</h3><p class="form-note">Attributes add columns to the document table and fields to the inspector. Prefix one enum value with * to make it the default for new objects.</p></div>' +
         '<button class="mini-btn" data-action="add-attr-row">' + UI.icon('plus') + ' Add attribute</button></div>' +
         '<div class="attr-head"><span>ID</span><span>Label</span><span>Type</span><span>Enum values</span><span>Multi</span><span></span></div>' +
         '<div id="attr-rows">' + rows + '</div></div>',
@@ -226,15 +226,16 @@
       return '<option value="' + t + '"' + (d.type === t ? ' selected' : '') + '>' + t + '</option>';
     }).join('');
     const values = (d.values || []).map(function (v) {
-      return v.label && v.label !== v.key ? v.key + '=' + v.label : v.key;
+      const text = v.label && v.label !== v.key ? v.key + '=' + v.label : v.key;
+      return (v.default ? '*' : '') + text;
     }).join(', ');
     return '<div class="attr-row">' +
-      '<input data-attr-field="id" value="' + esc(d.id || '') + '" placeholder="attrId"' + (d.id ? ' readonly' : '') + '>' +
-      '<input data-attr-field="name" value="' + esc(d.name || '') + '" placeholder="Label">' +
-      '<select data-attr-field="type">' + typeOptions + '</select>' +
-      '<input data-attr-field="values" value="' + esc(values) + '" placeholder="A, B, C or A=Label">' +
-      '<label class="chk compact"><input type="checkbox" data-attr-field="multi"' + (d.multiValued ? ' checked' : '') + '> Multi</label>' +
-      '<button class="icon-btn" data-action="remove-attr-row" title="Remove attribute">' + UI.icon('trash') + '</button>' +
+      '<input data-attr-field="id" aria-label="Attribute ID" value="' + esc(d.id || '') + '" placeholder="attrId"' + (d.id ? ' readonly' : '') + '>' +
+      '<input data-attr-field="name" aria-label="Attribute label" value="' + esc(d.name || '') + '" placeholder="Label">' +
+      '<select data-attr-field="type" aria-label="Attribute type">' + typeOptions + '</select>' +
+      '<input data-attr-field="values" aria-label="Enum values" value="' + esc(values) + '" placeholder="A, *B, C=Label">' +
+      '<label class="chk compact"><input type="checkbox" data-attr-field="multi" aria-label="Multi-valued"' + (d.multiValued ? ' checked' : '') + '> Multi</label>' +
+      '<button class="icon-btn" data-action="remove-attr-row" title="Remove attribute" aria-label="Remove attribute">' + UI.icon('trash') + '</button>' +
       '</div>';
   }
 
@@ -268,14 +269,23 @@
       if (type === 'enum') {
         const raw = row.querySelector('[data-attr-field="values"]').value;
         const values = raw.split(',').map(function (part) {
-          const text = part.trim();
+          let text = part.trim();
+          const isDefault = text.charAt(0) === '*';
+          if (isDefault) text = text.slice(1).trim();
           if (!text) return null;
           const eq = text.indexOf('=');
-          if (eq === -1) return { key: text };
-          const key = text.slice(0, eq).trim();
-          const lbl = text.slice(eq + 1).trim();
-          return key ? { key: key, label: lbl || key } : null;
+          const key = eq === -1 ? text : text.slice(0, eq).trim();
+          if (!key) return null;
+          const value = eq === -1 ? { key: key } : { key: key, label: text.slice(eq + 1).trim() || key };
+          if (isDefault) value.default = true;
+          return value;
         }).filter(Boolean);
+        let hasDefault = false;
+        values.forEach(function (value) {
+          if (!value.default) return;
+          if (hasDefault) delete value.default;
+          hasDefault = true;
+        });
         if (!values.length) { error = 'Enumeration attribute "' + id + '" needs at least one value.'; return; }
         def.values = values;
         if (row.querySelector('[data-attr-field="multi"]').checked) def.multiValued = true;
@@ -300,15 +310,13 @@
   D.deleteDocument = function (docId) {
     const doc = UI.docById(docId);
     if (!doc) return;
-    UI.confirmDialog('Delete document?', 'Delete document "' + doc.name + '" with ' + RM.countObjects(doc) + ' objects? Links to these objects will be removed. This can be undone with Ctrl+Z.', function () {
+    if (state.project.documents.length <= 1) {
+      UI.toast('A project needs at least one document. Add another document before deleting this one.', 'error');
+      return;
+    }
+    UI.confirmDialog('Delete document?', 'Delete document "' + doc.name + '" with ' + RM.countObjects(doc) + ' objects? All traceability links to and from its objects will be removed. This can be undone with Ctrl+Z.', function () {
       Store.commit('Delete document', function (p) {
-        p.documents = p.documents.filter(function (d) { return d.id !== docId; });
-        p.hierarchy = (p.hierarchy || []).filter(function (item) {
-          return item !== docId;
-        }).map(function (item) {
-          if (item && item.children) item.children = item.children.filter(function (id) { return id !== docId; });
-          return item;
-        });
+        RM.removeDocument(p, docId);
       });
       const first = state.project.documents[0];
       if (first) Store.setDoc(first.id);
@@ -390,7 +398,7 @@
       targets.forEach(function (target) {
         if (!RM.hasLink(f.obj, type, target)) {
           RM.addLink(f.obj, type, target);
-          RM.pushHistory(f.obj, state.user, { addedLink: { type: type, target: target } });
+          RM.pushHistory(p, f.obj, state.user, { addedLink: { type: type, target: target } });
         }
       });
       RM.touchDoc(f.doc, state.user);
@@ -420,7 +428,7 @@
         (doc ? '<option value="current">Current document — ' + esc(doc.name) + '</option>' : '') +
         '<option value="all">All documents</option>' +
         '</select></label></div>' +
-        '<p class="form-note">HTML and Markdown exports include descriptions, attributes and traceability. CSV contains one row per object with all attributes and links.</p>',
+        '<p class="form-note">HTML and Markdown exports include descriptions, attributes and traceability. CSV contains one row per object with all attributes and links. CSV cells that start with =, +, - or @ get a leading apostrophe so spreadsheets show them as text. Deleted objects are left out of every export.</p>',
       footer: '<button class="btn btn-ghost" data-action="modal-close">Cancel</button>' +
         '<button class="btn btn-primary" data-action="export-run">' + UI.icon('download') + 'Export</button>'
     });
@@ -487,7 +495,10 @@
       ['Ctrl+Z / Ctrl+Y', 'Undo / redo'],
       ['Ctrl+P', 'Print current document as PDF'],
       ['Alt+N', 'Add a requirement'],
-      ['Delete', 'Delete selected object'],
+      ['Delete', 'Delete selected object (or purge a deleted one)'],
+      ['↑ ↓ Home End', 'Move between rows in the table'],
+      ['Enter', 'Show the inspector for the focused row'],
+      ['← →', 'Switch inspector tabs when a tab is focused'],
       ['Esc', 'Close dialog, menu or clear search']
     ];
     UI.openModal({
@@ -504,7 +515,7 @@
       subtitle: 'Requirements as source code — human-readable JSON, reviewed and versioned in Git.',
       wide: true,
       body: '<div class="help-section"><h3>1. Save the project as a folder</h3>' +
-        '<p>Use <strong>File → Save As Folder</strong> and choose a directory inside your Git working tree. ReqForge writes:</p>' +
+        '<p>Use <strong>File → Save As Folder</strong> and choose a directory inside your Git working tree. WishList writes:</p>' +
         '<pre>project.json\ndocuments/NEEDS.json\ndocuments/SRS.json\nattachments/…</pre>' +
         '<p>Each document is a separate file, so two engineers can edit different documents without merge conflicts.</p></div>' +
         '<div class="help-section"><h3>2. Commit and review</h3>' +
@@ -529,21 +540,21 @@
       wide: true,
       body: '<table class="compat-table"><thead><tr><th>Area</th><th>Support</th></tr></thead><tbody>' +
         '<tr><td>Project file <code>.reqw</code></td><td>Read / write. Documents, attachments, traceability, hierarchy and metadata.</td></tr>' +
-        '<tr><td>Project folder</td><td>Read / write. <code>project.json</code>, <code>documents/*.json</code>, <code>attachments/*</code>, <code>config/dashboard.json</code>.</td></tr>' +
-        '<tr><td>Document schema</td><td>Objects, headings, rich text, custom attributes (string, int, real, bool, date, enum, xhtml), links, history, discussion, attachments.</td></tr>' +
+        '<tr><td>Project folder</td><td>Read / write. <code>project.json</code>, <code>documents/*.json</code>, <code>attachments/*</code>, <code>config/*.json</code>. Dashboard settings are kept as <code>config/dashboard.json</code>; other config files are preserved unchanged.</td></tr>' +
+        '<tr><td>Document schema</td><td>Objects, headings, rich text, custom attributes (string, int, real, bool, date, enum, xhtml), links, history, discussion, attachments, deleted flag. Deleted objects are shown crossed out and read-only, can be restored, and are left out of statistics, the matrix and exports.</td></tr>' +
         '<tr><td>Object IDs</td><td>Automatic immutable <code>&lt;DOC&gt;-&lt;number&gt;</code> identifiers.</td></tr>' +
         '<tr><td>Link types</td><td>Configurable types with source/target role labels and suspect-link records.</td></tr>' +
         '<tr><td>Views / filters</td><td>Table filtering and search; saved view metadata is preserved on import but not edited here.</td></tr>' +
         '<tr><td>Not implemented</td><td>ReqIF, Word/Excel import, DOCX/XLSX export, Jira/Azure DevOps/EA integrations, encrypted files, linked projects.</td></tr>' +
-        '</tbody></table><p class="form-note">ReqForge is an independent workbench built from ReqView’s published documentation and JSON schemas. It is not affiliated with Eccam s.r.o.</p>'
+        '</tbody></table><p class="form-note">WishList is an independent workbench built from ReqView’s published documentation and JSON schemas. It is not affiliated with Eccam s.r.o.</p>'
     });
   };
 
   D.about = function () {
     UI.openModal({
-      title: 'About ReqForge',
+      title: 'About WishList',
       body: '<div class="about"><div class="about-mark">' + UI.icon('logo') + '</div>' +
-        '<h3>ReqForge <span class="muted">v' + esc(RM.VERSION) + '</span></h3>' +
+        '<h3>WishList <span class="muted">v' + esc(RM.VERSION) + '</span></h3>' +
         '<p>A dependency-free, offline-first requirements management workbench for HW/SW and systems engineering.</p>' +
         '<ul><li>Documents, sections and requirements with immutable IDs</li><li>Custom attributes, rich text, attachments and discussions</li>' +
         '<li>Typed traceability, suspect links, matrix and coverage dashboard</li><li>Baselines, audit history, undo/redo and ReqView-compatible JSON</li>' +

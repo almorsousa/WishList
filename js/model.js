@@ -1,4 +1,4 @@
-/* ReqForge — domain model and ReqView-compatible data structures. */
+/* WishList — domain model and ReqView-compatible data structures. */
 (function () {
   'use strict';
   const RM = (window.RM = window.RM || {});
@@ -100,32 +100,33 @@
     }, extra || {});
   };
 
+  /* Enumeration values flagged `default: true` are applied to new objects. */
   RM.attributeTemplates = {
     blank: function () { return {}; },
     needs: function () {
       return {
         type: RM.enumAttr('Type', [
-          { key: 'US', label: 'User Story' },
+          { key: 'US', label: 'User Story', default: true },
           { key: 'CON', label: 'Constraint' },
           { key: 'GOAL', label: 'Business Goal' }
         ]),
-        status: RM.enumAttr('Status', ['Draft', 'Approved', 'Implemented', 'Rejected'], { hint: 'Lifecycle status' }),
-        priority: RM.enumAttr('Priority', ['Must', 'Should', 'Could', "Won't"], { hint: 'MoSCoW priority' }),
+        status: RM.enumAttr('Status', [{ key: 'Draft', default: true }, 'Approved', 'Implemented', 'Rejected'], { hint: 'Lifecycle status' }),
+        priority: RM.enumAttr('Priority', ['Must', { key: 'Should', default: true }, 'Could', "Won't"], { hint: 'MoSCoW priority' }),
         source: { type: 'string', name: 'Source', hint: 'Stakeholder or source document' }
       };
     },
     srs: function () {
       return {
         type: RM.enumAttr('Type', [
-          { key: 'FR', label: 'Functional' },
+          { key: 'FR', label: 'Functional', default: true },
           { key: 'NFR', label: 'Non-functional' },
           { key: 'IF', label: 'Interface' },
           { key: 'CON', label: 'Constraint' }
         ]),
-        status: RM.enumAttr('Status', ['Draft', 'In Review', 'Approved', 'Implemented', 'Verified']),
-        priority: RM.enumAttr('Priority', ['Must', 'Should', 'Could', "Won't"]),
+        status: RM.enumAttr('Status', [{ key: 'Draft', default: true }, 'In Review', 'Approved', 'Implemented', 'Verified']),
+        priority: RM.enumAttr('Priority', ['Must', { key: 'Should', default: true }, 'Could', "Won't"]),
         verification: RM.enumAttr('Verification', [
-          { key: 'Test', label: 'Test' },
+          { key: 'Test', label: 'Test', default: true },
           { key: 'Analysis', label: 'Analysis' },
           { key: 'Inspection', label: 'Inspection' },
           { key: 'Demo', label: 'Demonstration' }
@@ -134,23 +135,23 @@
     },
     tests: function () {
       return {
-        type: RM.enumAttr('Type', ['Unit', 'Integration', 'System', 'Acceptance']),
-        status: RM.enumAttr('Status', ['Not Run', 'Passed', 'Failed', 'Blocked']),
+        type: RM.enumAttr('Type', ['Unit', 'Integration', { key: 'System', default: true }, 'Acceptance']),
+        status: RM.enumAttr('Status', [{ key: 'Not Run', default: true }, 'Passed', 'Failed', 'Blocked']),
         owner: { type: 'string', name: 'Owner', hint: 'Test owner' }
       };
     },
     risks: function () {
       return {
-        severity: RM.enumAttr('Severity', ['Low', 'Medium', 'High', 'Critical']),
-        likelihood: RM.enumAttr('Likelihood', ['Low', 'Medium', 'High']),
-        status: RM.enumAttr('Status', ['Open', 'Mitigated', 'Accepted', 'Closed']),
+        severity: RM.enumAttr('Severity', ['Low', { key: 'Medium', default: true }, 'High', 'Critical']),
+        likelihood: RM.enumAttr('Likelihood', ['Low', { key: 'Medium', default: true }, 'High']),
+        status: RM.enumAttr('Status', [{ key: 'Open', default: true }, 'Mitigated', 'Accepted', 'Closed']),
         action: { type: 'string', name: 'Corrective Action' }
       };
     },
     arch: function () {
       return {
-        type: RM.enumAttr('Type', ['Component', 'Module', 'Interface', 'Data Store']),
-        status: RM.enumAttr('Status', ['Proposed', 'Approved', 'Implemented', 'Deprecated']),
+        type: RM.enumAttr('Type', [{ key: 'Component', default: true }, 'Module', 'Interface', 'Data Store']),
+        status: RM.enumAttr('Status', [{ key: 'Proposed', default: true }, 'Approved', 'Implemented', 'Deprecated']),
         technology: { type: 'string', name: 'Technology' }
       };
     }
@@ -200,7 +201,7 @@
     return n;
   };
 
-  RM.createObject = function (doc, data, parentId, user) {
+  RM.createObject = function (doc, data, parentId, user, project) {
     const d = data || {};
     const author = user || RM.DEFAULT_USER;
     const obj = {
@@ -225,11 +226,11 @@
     }
     if (d.links) obj.links = RM.deepClone(d.links);
 
-    obj.history = [{
+    obj.history = RM.historyEnabled(project) ? [{
       changedOn: RM.now(),
       changedBy: { name: author.name, email: author.email, company: author.company || '' },
       structureAction: 'Create'
-    }];
+    }] : [];
 
     RM.insertObject(doc, obj, parentId, d.index);
     RM.touchDoc(doc, author);
@@ -299,7 +300,12 @@
     }, null);
   };
 
-  RM.pushHistory = function (obj, user, change) {
+  RM.historyEnabled = function (project) {
+    return !project || !project.metadata || project.metadata.saveHistory !== false;
+  };
+
+  RM.pushHistory = function (project, obj, user, change) {
+    if (!RM.historyEnabled(project)) return;
     const author = user || RM.DEFAULT_USER;
     if (!obj.history) obj.history = [];
     obj.history.push(Object.assign({
@@ -324,6 +330,229 @@
     if (idx >= 0) list.splice(idx, 1);
     RM.removeLinksTo(project, new Set(removedIds));
     return removedIds.length;
+  };
+
+  /** Keys ("DOC:id") of objects that are deleted or sit inside a deleted section. */
+  RM.deletedKeys = function (doc) {
+    const out = new Set();
+    (function walk(list, hidden) {
+      (list || []).forEach(function (obj) {
+        const gone = hidden || obj.deleted === true;
+        if (gone) out.add(doc.id + ':' + obj.id);
+        if (obj.children && obj.children.length) walk(obj.children, gone);
+      });
+    })(doc.data, false);
+    return out;
+  };
+
+  /** Visits objects that are neither deleted nor inside a deleted section. */
+  RM.walkLive = function (doc, fn) {
+    const dead = RM.deletedKeys(doc);
+    RM.walkDoc(doc, function (obj, parent) {
+      if (!dead.has(doc.id + ':' + obj.id)) fn(obj, parent);
+    });
+  };
+
+  RM.liveIds = function (project) {
+    const ids = new Set();
+    (project.documents || []).forEach(function (doc) {
+      RM.walkLive(doc, function (obj) { ids.add(RM.fullId(doc, obj)); });
+    });
+    return ids;
+  };
+
+  RM.suspectEntries = function (project) {
+    const live = RM.liveIds(project);
+    const out = [];
+    RM.allObjects(project).forEach(function (entry) {
+      const sourceRef = RM.fullId(entry.doc, entry.obj);
+      if (!entry.obj.links || !live.has(sourceRef)) return;
+      Object.keys(entry.obj.links).forEach(function (type) {
+        (entry.obj.links[type] || []).forEach(function (link) {
+          const targetRef = RM.linkTargetId(link);
+          const target = RM.findObject(project, targetRef);
+          if (!target || !RM.isSuspect(link, target.obj)) return;
+          out.push({
+            sourceRef: sourceRef,
+            sourceTitle: RM.objectTitle(entry.obj),
+            type: type,
+            targetRef: targetRef,
+            targetTitle: RM.objectTitle(target.obj)
+          });
+        });
+      });
+    });
+    return out;
+  };
+
+  /** Fatal problems in raw import data. An empty list means the file can be loaded. */
+  RM.validateImport = function (raw) {
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.documents)) {
+      return ['Not a ReqView project file.'];
+    }
+    if (!raw.documents.length) {
+      return ['The project does not contain any documents. ReqView requires at least one document.'];
+    }
+    const errors = [];
+    const docIds = {};
+    raw.documents.forEach(function (doc, index) {
+      if (!doc || typeof doc !== 'object') {
+        errors.push('Document number ' + (index + 1) + ' is not an object.');
+        return;
+      }
+      const id = doc.id == null ? '' : String(doc.id).trim();
+      if (!id) {
+        errors.push('Document number ' + (index + 1) + ' has no ID.');
+        return;
+      }
+      if (docIds[id]) {
+        errors.push('Two documents share the ID "' + id + '". Rename one of them and open the file again.');
+        return;
+      }
+      docIds[id] = true;
+      if (doc.data !== undefined && !Array.isArray(doc.data)) {
+        errors.push('Document "' + id + '" has a data value that is not a list of objects.');
+        return;
+      }
+      (function checkList(list) {
+        (list || []).forEach(function (obj) {
+          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+            errors.push('Document "' + id + '" contains an entry that is not an object.');
+            return;
+          }
+          if (obj.id != null && typeof obj.id !== 'string' && typeof obj.id !== 'number') {
+            errors.push('Document "' + id + '" contains an object with an invalid ID.');
+          }
+          if (obj.children !== undefined && !Array.isArray(obj.children)) {
+            errors.push('Document "' + id + '" has a children value that is not a list.');
+          } else if (Array.isArray(obj.children)) {
+            checkList(obj.children);
+          }
+        });
+      })(doc.data);
+    });
+    return errors;
+  };
+
+  /** Repairs a normalized project in place and reports what changed. */
+  RM.repairProject = function (project) {
+    const report = { repairs: [], warnings: [] };
+    project.documents.forEach(function (doc) {
+      Object.keys(doc.attributes || {}).forEach(function (attrId) {
+        if (!RM.RESERVED_ATTR_IDS.has(attrId)) return;
+        delete doc.attributes[attrId];
+        report.repairs.push('Document ' + doc.id + ': attribute "' + attrId + '" is a reserved object property and was ignored.');
+      });
+
+      const seen = new Set();
+      (function fixIds(list) {
+        (list || []).forEach(function (obj) {
+          const current = obj.id == null ? '' : String(obj.id);
+          if (!current) {
+            doc.lastId += 1;
+            obj.id = String(doc.lastId);
+            report.repairs.push('Document ' + doc.id + ': an object without an ID was given the ID ' + doc.id + '-' + obj.id + '.');
+          } else if (seen.has(current)) {
+            doc.lastId += 1;
+            obj.id = String(doc.lastId);
+            report.repairs.push('Document ' + doc.id + ': duplicate ID ' + doc.id + '-' + current + ' was given the new ID ' +
+              doc.id + '-' + obj.id + '. Links to ' + doc.id + '-' + current + ' still point at the first object with that ID.');
+          } else {
+            obj.id = current;
+          }
+          seen.add(obj.id);
+          if (obj.children) fixIds(obj.children);
+        });
+      })(doc.data);
+    });
+
+    let droppedMissing = 0;
+    let droppedMalformed = 0;
+    RM.allObjects(project).forEach(function (entry) {
+      const obj = entry.obj;
+      if (!obj.links) return;
+      Object.keys(obj.links).forEach(function (type) {
+        const list = Array.isArray(obj.links[type]) ? obj.links[type] : [];
+        obj.links[type] = list.filter(function (link) {
+          const target = RM.linkTargetId(link);
+          if (typeof target !== 'string' || !target) { droppedMalformed += 1; return false; }
+          if (!RM.findObject(project, target)) { droppedMissing += 1; return false; }
+          return true;
+        });
+        if (!obj.links[type].length) delete obj.links[type];
+      });
+      if (!Object.keys(obj.links).length) delete obj.links;
+    });
+    if (droppedMissing) {
+      report.repairs.push('Removed ' + droppedMissing + ' link' + (droppedMissing === 1 ? '' : 's') + ' that pointed at objects missing from the file.');
+    }
+    if (droppedMalformed) {
+      report.repairs.push('Removed ' + droppedMalformed + ' malformed link' + (droppedMalformed === 1 ? '' : 's') + '.');
+    }
+
+    const attachments = project.attachments || {};
+    let droppedAttachments = 0;
+    RM.allObjects(project).forEach(function (entry) {
+      if (!Array.isArray(entry.obj.attachments)) return;
+      const kept = entry.obj.attachments.filter(function (id) { return !!attachments[id]; });
+      droppedAttachments += entry.obj.attachments.length - kept.length;
+      entry.obj.attachments = kept;
+    });
+    if (droppedAttachments) {
+      report.repairs.push('Removed ' + droppedAttachments + ' attachment reference' + (droppedAttachments === 1 ? '' : 's') + ' with no matching file.');
+    }
+    Object.keys(attachments).forEach(function (id) {
+      if (!attachments[id] || !attachments[id].data) {
+        report.warnings.push('Attachment "' + id + '" has no data and cannot be shown.');
+      }
+    });
+
+    project.documents.forEach(function (doc) {
+      RM.docAttrDefs(doc).filter(function (def) { return def.type === 'enum'; }).forEach(function (def) {
+        const unknown = {};
+        RM.walkDoc(doc, function (obj) {
+          const raw = obj[def.id];
+          (Array.isArray(raw) ? raw : [raw]).forEach(function (value) {
+            if (value == null || value === '') return;
+            if (!(def.values || []).some(function (v) { return v.key === value; })) unknown[value] = true;
+          });
+        });
+        const list = Object.keys(unknown);
+        if (list.length) {
+          report.warnings.push('Document ' + doc.id + ': attribute "' + (def.name || def.id) +
+            '" uses values that are not defined: ' + list.join(', ') + '.');
+        }
+      });
+    });
+    return report;
+  };
+
+  /** Validates, normalizes and repairs raw project data. Throws when the file cannot be used. */
+  RM.importProject = function (raw) {
+    const errors = RM.validateImport(raw);
+    if (errors.length) {
+      const more = errors.length > 1 ? ' (' + (errors.length - 1) + ' more problem' + (errors.length > 2 ? 's' : '') + ')' : '';
+      throw new Error(errors[0] + more);
+    }
+    const project = RM.normalizeProject(raw);
+    return { project: project, report: RM.repairProject(project) };
+  };
+
+  /** Removes a document and every link to or from its objects. Refuses to remove the last document. */
+  RM.removeDocument = function (project, docId) {
+    const doc = RM.getDoc(project, docId);
+    if (!doc || project.documents.length <= 1) return false;
+    const removed = new Set();
+    RM.walkDoc(doc, function (obj) { removed.add(RM.fullId(doc, obj)); });
+    project.documents = project.documents.filter(function (d) { return d.id !== docId; });
+    project.hierarchy = (project.hierarchy || []).filter(function (item) {
+      return item !== docId;
+    }).map(function (item) {
+      if (item && item.children) item.children = item.children.filter(function (id) { return id !== docId; });
+      return item;
+    });
+    RM.removeLinksTo(project, removed);
+    return true;
   };
 
   RM.removeLinksTo = function (project, idSet) {
@@ -521,7 +750,7 @@
     let sections = 0;
     let requirements = 0;
     let linked = 0;
-    RM.walkDoc(doc, function (obj) {
+    RM.walkLive(doc, function (obj) {
       total += 1;
       if (obj.heading) sections += 1;
       else {
@@ -535,16 +764,20 @@
   RM.coverage = function (project, docId) {
     const doc = RM.getDoc(project, docId);
     if (!doc) return { total: 0, satisfied: 0, verified: 0, linked: 0, pctSatisfied: 0, pctVerified: 0, pctLinked: 0 };
+    const live = RM.liveIds(project);
     const reqs = [];
-    RM.walkDoc(doc, function (obj) { if (!obj.heading) reqs.push(obj); });
+    RM.walkLive(doc, function (obj) { if (!obj.heading) reqs.push(obj); });
     let satisfied = 0;
     let verified = 0;
     let linked = 0;
     reqs.forEach(function (obj) {
       const fullId = RM.fullId(doc, obj);
+      const incoming = RM.incomingLinks(project, fullId).filter(function (i) {
+        return live.has(RM.fullId(i.sourceDoc, i.sourceObj));
+      });
       if (RM.hasOutgoing(obj)) linked += 1;
-      if ((obj.links && (obj.links.satisfy || []).length) || RM.incomingLinks(project, fullId).some(function (i) { return i.type === 'satisfy'; })) satisfied += 1;
-      if (RM.incomingLinks(project, fullId).some(function (i) { return i.type === 'verify'; })) verified += 1;
+      if ((obj.links && (obj.links.satisfy || []).length) || incoming.some(function (i) { return i.type === 'satisfy'; })) satisfied += 1;
+      if (incoming.some(function (i) { return i.type === 'verify'; })) verified += 1;
     });
     const total = reqs.length;
     const pct = function (n) { return total ? Math.round((n / total) * 100) : 0; };
@@ -559,7 +792,7 @@
     if (!def) return [];
     const counts = {};
     (def.values || []).forEach(function (v) { counts[v.key] = 0; });
-    RM.walkDoc(doc, function (obj) {
+    RM.walkLive(doc, function (obj) {
       if (obj.heading) return;
       const val = obj[def.id];
       if (val == null || val === '') return;
@@ -588,7 +821,7 @@
       byDoc[doc.id] = s;
       objects += s.total;
       requirements += s.requirements;
-      RM.walkDoc(doc, function (obj) {
+      RM.walkLive(doc, function (obj) {
         if (!obj.links) return;
         Object.keys(obj.links).forEach(function (type) {
           (obj.links[type] || []).forEach(function (link) {
@@ -643,13 +876,17 @@
     if (change.structureAction) {
       const labels = {
         Create: 'Created object',
-        Delete: 'Deleted object',
-        Move: 'Moved object',
-        Indent: 'Indented object',
-        Outdent: 'Outdented object',
-        Duplicate: 'Duplicated object'
+        Copy: 'Copied object',
+        Cut: 'Cut object',
+        Promote: 'Promoted object',
+        Demote: 'Demoted object',
+        SwapUp: 'Moved object up',
+        SwapDown: 'Moved object down'
       };
       return labels[change.structureAction] || change.structureAction;
+    }
+    if (change.attributesChanged && change.attributesChanged.deleted) {
+      return change.attributesChanged.deleted.new ? 'Marked object as deleted' : 'Restored deleted object';
     }
     if (change.addedLink) return 'Added ' + change.addedLink.type + ' link to ' + change.addedLink.target;
     if (change.removedLink) return 'Removed ' + change.removedLink.type + ' link to ' + change.removedLink.target;
@@ -714,14 +951,17 @@
     return true;
   };
 
-  RM.cloneSubtree = function (doc, obj) {
+  RM.cloneSubtree = function (doc, obj, project) {
     function clone(source) {
       const copy = RM.deepClone(source);
       copy.id = String(++doc.lastId);
       copy.guid = RM.uid();
       delete copy.links;
-      copy.history = [{ changedOn: RM.now(), changedBy: RM.DEFAULT_USER, structureAction: 'Copy' }];
-      if (copy.children) copy.children = copy.children.map(clone);
+      delete copy.deleted;
+      copy.history = RM.historyEnabled(project) ? [{ changedOn: RM.now(), changedBy: RM.DEFAULT_USER, structureAction: 'Copy' }] : [];
+      if (copy.children) {
+        copy.children = (source.children || []).filter(function (child) { return child.deleted !== true; }).map(clone);
+      }
       return copy;
     }
     return clone(obj);
