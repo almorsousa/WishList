@@ -11,6 +11,7 @@
     project: null,
     currentDocId: null,
     selectedId: null,
+    checkedIds: [],
     view: 'documents',
     search: '',
     statusAttr: 'status',
@@ -24,7 +25,7 @@
     dirty: false,
     lastSavedAt: null,
     persistError: false,
-    matrix: { type: 'satisfy', sourceDoc: 'SRS', targetDoc: 'NEEDS' },
+    matrix: { type: 'satisfy', sourceDoc: 'SRS', targetDoc: 'NEEDS', query: '', unlinkedOnly: false },
     theme: 'light'
   };
 
@@ -101,7 +102,7 @@
       state.user = Object.assign({}, RM.DEFAULT_USER, restored.user || {});
       state.folderName = restored.folderName || null;
       state.mode = restored.mode === 'folder' ? 'folder' : 'local';
-      state.matrix = restored.matrix || state.matrix;
+      state.matrix = Object.assign({}, state.matrix, restored.matrix || {});
       state.theme = restored.theme || 'light';
       state.dirty = false;
       state.lastSavedAt = new Date().toISOString();
@@ -123,6 +124,19 @@
     if (!state.currentDocId || !RM.getDoc(state.project, state.currentDocId)) {
       state.currentDocId = state.project.documents.length ? state.project.documents[0].id : null;
     }
+    ensureChecked();
+  }
+
+  function ensureChecked() {
+    if (!Array.isArray(state.checkedIds)) state.checkedIds = [];
+    const valid = [];
+    state.checkedIds.forEach(function (ref) {
+      const found = RM.findObject(state.project, ref);
+      if (!found) return;
+      if (RM.deletedKeys(found.doc).has(found.doc.id + ':' + found.obj.id)) return;
+      if (valid.indexOf(ref) === -1) valid.push(ref);
+    });
+    state.checkedIds = valid;
   }
 
   function ensureMatrix() {
@@ -214,6 +228,7 @@
     state.project = RM.normalizeProject(project);
     state.currentDocId = state.project.documents.length ? state.project.documents[0].id : null;
     state.selectedId = null;
+    state.checkedIds = [];
     state.search = '';
     state.statusFilter = '';
     state.missingOnly = false;
@@ -243,9 +258,17 @@
     if (!RM.getDoc(state.project, docId)) return;
     state.currentDocId = docId;
     state.selectedId = null;
+    state.checkedIds = [];
     state.search = '';
     state.statusFilter = '';
     state.missingOnly = false;
+    const doc = RM.getDoc(state.project, docId);
+    const defView = doc ? RM.defaultSavedView(doc) : null;
+    if (defView) {
+      state.search = defView.meta.search || '';
+      state.statusFilter = defView.meta.status || '';
+      state.missingOnly = !!defView.meta.missingOnly;
+    }
     state.view = 'documents';
     persistSoon();
     emit('doc', { docId: docId });
@@ -288,6 +311,27 @@
     state.missingOnly = !!value;
     persistSoon();
     emit('filter');
+  }
+
+  function toggleChecked(ref) {
+    if (!ref) return;
+    ensureChecked();
+    const idx = state.checkedIds.indexOf(ref);
+    if (idx === -1) state.checkedIds.push(ref);
+    else state.checkedIds.splice(idx, 1);
+    emit('checked');
+  }
+
+  function setChecked(refs) {
+    state.checkedIds = Array.from(new Set(refs || []));
+    ensureChecked();
+    emit('checked');
+  }
+
+  function clearChecked() {
+    if (!state.checkedIds.length) return;
+    state.checkedIds = [];
+    emit('checked');
   }
 
   function toggleCollapse(key) {
@@ -404,10 +448,11 @@
     return baselines.slice();
   }
 
-  function createBaseline(name) {
+  function createBaseline(name, notes) {
     const baseline = {
       id: RM.uid(),
       name: name || ('Baseline ' + (baselines.length + 1)),
+      notes: notes || '',
       createdOn: RM.now(),
       createdBy: Object.assign({}, state.user),
       project: RM.deepClone(state.project)
@@ -417,6 +462,20 @@
     persistBaseline(baseline);
     emit('baselines');
     return baseline;
+  }
+
+  function updateBaseline(id, patch) {
+    const baseline = baselines.find(function (b) { return b.id === id; });
+    if (!baseline) return null;
+    Object.assign(baseline, patch || {});
+    persistBaseline(baseline);
+    baselines.sort(byNewest);
+    emit('baselines');
+    return baseline;
+  }
+
+  function getBaseline(id) {
+    return baselines.find(function (b) { return b.id === id; }) || null;
   }
 
   function restoreBaseline(id) {
@@ -475,6 +534,9 @@
     setSearch: setSearch,
     setStatusFilter: setStatusFilter,
     setMissingOnly: setMissingOnly,
+    toggleChecked: toggleChecked,
+    setChecked: setChecked,
+    clearChecked: clearChecked,
     toggleCollapse: toggleCollapse,
     setInspector: setInspector,
     setMatrix: setMatrix,
@@ -483,6 +545,8 @@
     persistNow: persistNow,
     listBaselines: listBaselines,
     createBaseline: createBaseline,
+    updateBaseline: updateBaseline,
+    getBaseline: getBaseline,
     restoreBaseline: restoreBaseline,
     deleteBaseline: deleteBaseline,
     exportBaseline: exportBaseline

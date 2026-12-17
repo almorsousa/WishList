@@ -76,6 +76,7 @@
     const total = RM.countObjects(doc);
 
     const head = '<thead><tr>' +
+      '<th class="col-check"><input type="checkbox" id="row-check-all" aria-label="Select all live objects in this table" title="Select all visible objects"></th>' +
       '<th class="col-num">#</th>' +
       '<th class="col-id">ID</th>' +
       '<th class="col-desc">Description</th>' +
@@ -99,7 +100,7 @@
         '<span>Showing <strong>' + items.length + '</strong> of ' + total + ' objects</span>' +
         '<button class="mini-btn" data-action="clear-filters">Clear filters</button></div>' : '') +
       '<div class="table-wrap"><table class="req-table" role="grid" aria-label="' + esc(doc.name) + ' requirements"><colgroup>' +
-      '<col style="width:52px"><col style="width:96px"><col>' +
+      '<col style="width:38px"><col style="width:52px"><col style="width:96px"><col>' +
       attrs.map(function () { return '<col style="width:132px">'; }).join('') +
       '<col style="width:180px"></colgroup>' + head + '<tbody>' + body + '</tbody></table></div>' +
       (items.length ? '' : '<div class="table-empty">' + UI.icon('search') + '<p>No objects match the current filter.</p><button class="mini-btn" data-action="clear-filters">Clear filters</button></div>') +
@@ -108,6 +109,7 @@
     UI.els.view.querySelectorAll('tr.is-deleted').forEach(function (tr) {
       tr.querySelectorAll('input, select').forEach(function (el) { el.disabled = true; });
     });
+    if (V.refreshChecked) V.refreshChecked();
     ensureSelectedVisible();
   };
 
@@ -115,6 +117,7 @@
     const obj = item.obj;
     const ref = doc.id + '-' + obj.id;
     const selected = state.selectedId === ref;
+    const checked = !dead && (state.checkedIds || []).indexOf(ref) !== -1;
     const isSection = !!obj.heading;
     const key = doc.id + ':' + obj.id;
     const hasChildren = !!(obj.children && obj.children.length);
@@ -131,12 +134,17 @@
     if (suspect) badges += '<span class="row-badge suspect" title="Incoming link is suspect">' + UI.icon('alert') + '</span>';
     if (dead) badges += '<span class="row-badge deleted" title="Marked as deleted">Deleted</span>';
 
-    return '<tr class="req-row' + (isSection ? ' section-row' : '') + (selected ? ' selected' : '') + (dead ? ' is-deleted' : '') +
+    return '<tr class="req-row' + (isSection ? ' section-row' : '') + (selected ? ' selected' : '') +
+      (checked ? ' checked' : '') + (dead ? ' is-deleted' : '') +
       '" role="row" tabindex="' + (focusable ? '0' : '-1') + '" aria-selected="' + (selected ? 'true' : 'false') +
       '" data-action="select-object" data-id="' + ref + '">' +
+      '<td class="col-check"><input type="checkbox" data-row-check value="' + ref + '" aria-label="Select ' + ref + '"' +
+      (checked ? ' checked' : '') + (dead ? ' disabled' : '') + '></td>' +
       '<td class="col-num">' + item.number + '</td>' +
       '<td class="col-id">' + (isSection ? '' : '<span class="id-chip">' + ref + '</span>') + '</td>' +
       '<td class="col-desc"><div class="desc-inner" style="padding-left:' + indent + 'px">' +
+      (dead ? '<span class="row-drag empty"></span>'
+        : '<span class="row-drag" draggable="true" data-ref="' + ref + '" title="Drag to reorder" aria-label="Drag to reorder">' + UI.icon('more') + '</span>') +
       '<button class="caret' + (hasChildren ? '' : ' empty') + (collapsed ? ' collapsed' : '') + '" data-action="toggle-collapse" data-id="' + ref + '" tabindex="-1" aria-label="Toggle section">' +
       (hasChildren ? UI.icon('chevron') : '') + '</button>' +
       (isSection
@@ -202,6 +210,27 @@
     hit.classList.add('selected');
     hit.setAttribute('aria-selected', 'true');
     hit.scrollIntoView({ block: 'nearest' });
+  };
+
+  V.refreshChecked = function () {
+    const checked = new Set(state.checkedIds || []);
+    const rows = Array.from(UI.els.view.querySelectorAll('tr.req-row'));
+    rows.forEach(function (tr) {
+      const ref = tr.dataset.id;
+      const dead = tr.classList.contains('is-deleted');
+      const isChecked = !dead && checked.has(ref);
+      tr.classList.toggle('checked', isChecked);
+      const box = tr.querySelector('input[data-row-check]');
+      if (box) box.checked = isChecked;
+    });
+    const all = UI.els.view.querySelector('#row-check-all');
+    if (all) {
+      const boxes = Array.from(UI.els.view.querySelectorAll('tr.req-row:not(.is-deleted) input[data-row-check]'));
+      const count = boxes.filter(function (box) { return box.checked; }).length;
+      all.checked = boxes.length > 0 && count === boxes.length;
+      all.indeterminate = count > 0 && count < boxes.length;
+      all.disabled = boxes.length === 0;
+    }
   };
 
   /* ===================================================================== */
@@ -280,7 +309,8 @@
   function deletedBanner(ref) {
     return '<div class="deleted-banner">' + UI.icon('trash') +
       '<span>' + esc(ref) + ' is marked as deleted. It is read-only until you restore it.</span>' +
-      '<button class="mini-btn" data-action="undelete-object">Restore</button></div>';
+      '<button class="mini-btn" data-action="undelete-object">Restore</button>' +
+      '<button class="mini-btn danger" data-action="purge-object">Purge permanently</button></div>';
   }
 
   /* ===================================================================== */

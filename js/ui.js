@@ -14,8 +14,18 @@
   UI.modalReturnFocus = null;
 
   let folderHandle = null;
+  let rememberedFolder = null;
+  let folderSyncSignature = null;
+  let folderDriftNotified = null;
+  let folderDrift = null;
+  let folderCheckBusy = false;
   let attachmentTargetRef = null;
   let storageWarned = false;
+  let dragRef = null;
+  let dragTarget = null;
+  UI.discussionShowResolved = true;
+
+  const persistMatrixSoon = RM.debounce(function () { Store.persistNow(); }, 400);
 
   UI.project = function () { return state.project; };
   UI.currentDoc = function () { return RM.getDoc(state.project, state.currentDocId); };
@@ -49,11 +59,14 @@
     UI.els.fileInput = document.getElementById('file-input');
     UI.els.folderInput = document.getElementById('folder-input');
     UI.els.attachmentInput = document.getElementById('attachment-input');
+    UI.els.folderBanner = document.getElementById('folder-banner');
 
     applyTheme();
     wireEvents();
     Store.subscribe(onStoreEvent);
     UI.renderAll();
+    UI.renderFolderBanner();
+    UI.restoreRememberedFolder();
   };
 
   function applyTheme() {
@@ -67,6 +80,7 @@
         UI.renderSidebar();
         UI.renderToolbar();
         UI.renderView();
+        UI.renderFolderBanner();
         if (!payload.silent) UI.views.inspector();
         break;
       case 'select':
@@ -78,17 +92,34 @@
         if (UI.views.refreshSelection) UI.views.refreshSelection();
         UI.views.inspector();
         break;
+      case 'checked':
+        UI.renderToolbar();
+        if (UI.views.refreshChecked) UI.views.refreshChecked();
+        break;
       case 'filter':
         UI.renderView();
+        UI.syncFilterControls();
         break;
       case 'collapse':
         UI.renderView();
         break;
       case 'doc':
       case 'view':
-      case 'project':
       case 'restore':
         UI.renderAll();
+        UI.renderFolderBanner();
+        break;
+      case 'project':
+        if (payload.source !== 'folder-reload') {
+          folderHandle = null;
+          folderSyncSignature = null;
+          folderDrift = null;
+          folderDriftNotified = null;
+          rememberedFolder = null;
+          RM.IO.forgetFolderHandle();
+        }
+        UI.renderAll();
+        UI.renderFolderBanner();
         break;
       case 'matrix':
         UI.renderToolbar();
@@ -100,6 +131,7 @@
       case 'saved':
         UI.renderHeader();
         UI.renderSidebar();
+        UI.renderFolderBanner();
         break;
       case 'user':
         UI.renderHeader();
@@ -243,17 +275,38 @@
       const statusOptions = statusDef ? ['<option value="">All statuses</option>'].concat((statusDef.values || []).map(function (v) {
         return '<option value="' + esc(v.key) + '"' + (state.statusFilter === v.key ? ' selected' : '') + '>' + esc(v.label || v.key) + '</option>';
       })).join('') : '';
+      const docViews = doc ? RM.docViews(doc) : {};
+      const viewNames = Object.keys(docViews);
+      const activeView = doc ? RM.matchSavedView(doc, {
+        search: state.search, status: state.statusFilter, missingOnly: state.missingOnly
+      }) : '';
+      const viewOptions = '<option value="">All objects</option>' + viewNames.map(function (name) {
+        const view = docViews[name];
+        return '<option value="' + esc(name) + '"' + (name === activeView ? ' selected' : '') + '>' +
+          esc(name) + (view && view.default ? ' ★' : '') + '</option>';
+      }).join('');
+      const bulk = state.checkedIds.length
+        ? '<div class="toolbar-bulk" role="group" aria-label="Bulk actions"><span class="bulk-count">' + state.checkedIds.length + ' selected</span>' +
+          '<button class="mini-btn" data-action="bulk-edit-attrs">Edit attributes…</button>' +
+          '<button class="mini-btn" data-action="bulk-edit-links">Edit links…</button>' +
+          '<button class="mini-btn" data-action="clear-checked">Clear</button></div>'
+        : '';
       html =
         '<div class="toolbar-left">' +
         '<div class="crumb">' + UI.icon('doc') + '<span class="crumb-doc">' + (doc ? esc(doc.name) : 'No document') + '</span>' +
         (doc ? '<span class="crumb-meta">' + esc(doc.id) + ' · ' + RM.countObjects(doc) + ' objects</span>' : '') + '</div>' +
         '</div>' +
         '<div class="toolbar-right">' +
+        (doc ? '<label class="toolbar-field saved-view-field"><span>View</span><select id="saved-view-select" class="toolbar-select" title="Saved views for this document">' + viewOptions + '</select></label>' +
+          '<button class="icon-btn toolbar-icon" data-action="save-view" title="Save current filters as a view" aria-label="Save current filters as a view">' + UI.icon('save') + '</button>' +
+          '<button id="delete-view-btn" class="icon-btn toolbar-icon danger' + (activeView ? '' : ' hidden') + '" data-action="delete-view" title="Delete saved view" aria-label="Delete saved view">' + UI.icon('trash') + '</button>' +
+          '<span class="toolbar-sep"></span>' : '') +
+        bulk +
         '<div class="search-box">' + UI.icon('search') +
         '<input id="search-input" type="search" placeholder="Search this document…" value="' + esc(state.search) + '" autocomplete="off">' +
-        (state.search ? '<button class="search-clear" data-action="clear-search" title="Clear search">×</button>' : '') +
+        '<button id="search-clear-btn" class="search-clear' + (state.search ? '' : ' hidden') + '" data-action="clear-search" title="Clear search" aria-label="Clear search">×</button>' +
         '</div>' +
-        (statusDef ? '<select id="status-filter" class="toolbar-select" title="Filter by status">' + statusOptions + '</select>' : '') +
+        (statusDef ? '<select id="status-filter" class="toolbar-select" title="Filter by status" aria-label="Filter by status">' + statusOptions + '</select>' : '') +
         '<button class="btn btn-ghost' + (state.missingOnly ? ' active' : '') + '" data-action="toggle-missing" title="Show requirements without outgoing links">' +
         UI.icon('alert') + '<span>Missing links</span></button>' +
         '<span class="toolbar-sep"></span>' +
@@ -272,9 +325,16 @@
           return '<option value="' + esc(d.id) + '"' + (selected === d.id ? ' selected' : '') + '>' + esc(d.name) + '</option>';
         }).join('');
       };
+      const unlinked = !!state.matrix.unlinkedOnly;
       html =
         '<div class="toolbar-left"><div class="crumb">' + UI.icon('matrix') + '<span class="crumb-doc">Traceability Matrix</span></div></div>' +
         '<div class="toolbar-right">' +
+        '<div class="search-box matrix-search-box">' + UI.icon('search') +
+        '<input id="matrix-filter" type="search" placeholder="Filter rows and columns…" value="' + esc(state.matrix.query || '') + '" autocomplete="off" aria-label="Filter matrix rows and columns"></div>' +
+        '<button class="btn btn-ghost' + (unlinked ? ' active' : '') + '" data-action="matrix-unlinked" aria-pressed="' + (unlinked ? 'true' : 'false') + '" title="Show only source requirements without links to the target document">' +
+        UI.icon('alert') + '<span>Unlinked only</span></button>' +
+        '<button class="btn btn-secondary" data-action="matrix-export" title="Export the visible matrix as CSV">' + UI.icon('download') + '<span>Export CSV</span></button>' +
+        '<span class="toolbar-sep"></span>' +
         '<label class="toolbar-field">Link type<select id="matrix-type" class="toolbar-select">' + typeOpts + '</select></label>' +
         '<label class="toolbar-field">From<select id="matrix-source" class="toolbar-select">' + docOpts(state.matrix.sourceDoc) + '</select></label>' +
         '<span class="matrix-arrow">→</span>' +
@@ -331,6 +391,13 @@
     document.addEventListener('mousedown', function (e) {
       if (e.target.closest('[data-cmd]')) e.preventDefault();
     });
+    document.addEventListener('dragstart', onDragStart);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('dragleave', onDragLeave);
+    document.addEventListener('drop', onDrop);
+    document.addEventListener('dragend', onDragEnd);
+    window.addEventListener('focus', function () { UI.checkFolderDrift(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) UI.checkFolderDrift(); });
 
     UI.els.fileInput.addEventListener('change', async function () {
       const file = UI.els.fileInput.files && UI.els.fileInput.files[0];
@@ -365,7 +432,92 @@
     UI.els.attachmentInput.addEventListener('change', UI.views.addAttachments);
   }
 
+  function clearDropClasses() {
+    document.querySelectorAll('.drop-before, .drop-after, .drop-inside').forEach(function (row) {
+      row.classList.remove('drop-before', 'drop-after', 'drop-inside');
+    });
+    dragTarget = null;
+  }
+
+  function endRowDrag() {
+    document.querySelectorAll('tr.req-row.dragging').forEach(function (row) { row.classList.remove('dragging'); });
+    clearDropClasses();
+    dragRef = null;
+  }
+
+  function onDragStart(e) {
+    const handle = e.target.closest && e.target.closest('.row-drag');
+    if (!handle) return;
+    const row = handle.closest('tr.req-row');
+    if (!row || row.classList.contains('is-deleted')) { e.preventDefault(); return; }
+    dragRef = row.dataset.id;
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', dragRef); } catch (err) { /* ignore */ }
+    }
+    row.classList.add('dragging');
+  }
+
+  function onDragOver(e) {
+    if (dragRef) {
+      const row = e.target.closest && e.target.closest('tr.req-row');
+      if (!row) return;
+      e.preventDefault();
+      if (row.classList.contains('is-deleted') || row.dataset.id === dragRef) { clearDropClasses(); return; }
+      const rect = row.getBoundingClientRect();
+      const ratio = rect.height ? (e.clientY - rect.top) / rect.height : 0.5;
+      const isSection = row.classList.contains('section-row');
+      let pos;
+      if (ratio < 0.33) pos = 'before';
+      else if (ratio > 0.67) pos = 'after';
+      else pos = isSection ? 'inside' : (ratio < 0.5 ? 'before' : 'after');
+      if (dragTarget && dragTarget.row === row && dragTarget.pos === pos) return;
+      clearDropClasses();
+      dragTarget = { row: row, pos: pos };
+      row.classList.add('drop-' + pos);
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      return;
+    }
+    const zone = e.target.closest && e.target.closest('.files-dropzone');
+    if (zone && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1) {
+      e.preventDefault();
+      zone.classList.add('dragover');
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  }
+
+  function onDragLeave(e) {
+    const zone = e.target.closest && e.target.closest('.files-dropzone');
+    if (zone && !(e.relatedTarget && zone.contains(e.relatedTarget))) zone.classList.remove('dragover');
+  }
+
+  function onDrop(e) {
+    if (dragRef) {
+      const row = e.target.closest && e.target.closest('tr.req-row');
+      if (!row || !dragTarget || dragTarget.row !== row) { endRowDrag(); return; }
+      e.preventDefault();
+      const source = dragRef;
+      const target = row.dataset.id;
+      const pos = dragTarget.pos;
+      endRowDrag();
+      UI.moveObjectByDrag(source, target, pos);
+      return;
+    }
+    const zone = e.target.closest && e.target.closest('.files-dropzone');
+    if (zone && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      e.preventDefault();
+      zone.classList.remove('dragover');
+      const files = Array.from(e.dataTransfer.files);
+      UI.addFilesToObject(zone.dataset.ref, files);
+    }
+  }
+
+  function onDragEnd() {
+    endRowDrag();
+  }
+
   function onClick(e) {
+    if (e.target.matches && e.target.matches('input[data-row-check]')) return;
     if (e.target.classList && e.target.classList.contains('modal-backdrop')) {
       closeModal();
       return;
@@ -405,6 +557,18 @@
     if (t.id === 'matrix-type') { Store.setMatrix({ type: t.value }); return; }
     if (t.id === 'matrix-source') { Store.setMatrix({ sourceDoc: t.value }); return; }
     if (t.id === 'matrix-target') { Store.setMatrix({ targetDoc: t.value }); return; }
+    if (t.id === 'saved-view-select') { UI.applySavedView(t.value); return; }
+    if (t.id === 'row-check-all') { UI.toggleAllChecked(t.checked); return; }
+    if (t.matches('[data-row-check]')) { Store.toggleChecked(t.value); return; }
+    if (t.id === 'export-preset') { UI.dialogs.applyExportPreset(); return; }
+    if (t.id === 'obj-compare-baseline' || t.id === 'obj-compare-baseline-select') { UI.dialogs.refreshObjectCompare(); return; }
+    if (t.id === 'discussion-show-resolved') {
+      UI.discussionShowResolved = t.checked;
+      UI.inspectorTab = 'discussion';
+      UI.views.inspector();
+      return;
+    }
+    if (t.id && String(t.id).indexOf('sr-') === 0) { UI.dialogs.refreshSearchReplace(); return; }
     if (t.id === 'obj-heading') { UI.commitHeading(t.dataset.ref, t.value); return; }
     if (t.id === 'link-doc-filter') { UI.dialogs.filterLinkPicker(); return; }
     if (t.matches('[data-link-pick]')) { UI.dialogs.updatePickerCount(); return; }
@@ -439,6 +603,20 @@
       Store.setSearch(t.value);
       return;
     }
+    if (t.id === 'matrix-filter') {
+      state.matrix.query = t.value;
+      persistMatrixSoon();
+      if (UI.views.matrix) UI.views.matrix();
+      return;
+    }
+    if (t.id === 'bulk-link-search') {
+      UI.dialogs.filterBulkLinkTargets();
+      return;
+    }
+    if (t.id && String(t.id).indexOf('sr-') === 0) {
+      UI.dialogs.refreshSearchReplace();
+      return;
+    }
     if (t.id === 'rich-editor') {
       UI.views.editorInput(e);
       return;
@@ -467,13 +645,23 @@
     const key = String(e.key || '').toLowerCase();
 
     if (UI.els.modalRoot.firstElementChild && key === 'tab') { trapFocus(e); return; }
+    if (mod && e.shiftKey && key === 's') { e.preventDefault(); UI.doSaveAsFile(); return; }
+    if (mod && e.shiftKey && key === 'f') { e.preventDefault(); UI.dialogs.searchReplace(); return; }
     if (mod && key === 's') { e.preventDefault(); UI.doSave(); return; }
     if (mod && key === 'o') { e.preventDefault(); UI.els.fileInput.click(); return; }
-    if (mod && key === 'p') { e.preventDefault(); UI.doPrint(); return; }
+    if (mod && key === 'p') { e.preventDefault(); UI.dialogs.printDialog(); return; }
     if (mod && key === 'f') { e.preventDefault(); focusSearch(); return; }
     if (mod && key === 'z' && !editing) { e.preventDefault(); if (e.shiftKey) Store.redo(); else Store.undo(); return; }
     if (mod && key === 'y' && !editing) { e.preventDefault(); Store.redo(); return; }
+    if (e.altKey && !mod && !editing && state.selectedId) {
+      if (e.key === 'ArrowUp') { e.preventDefault(); UI.moveSelected(-1); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); UI.moveSelected(1); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); UI.outdentSelected(); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); UI.indentSelected(); return; }
+    }
+    if (!mod && !e.altKey && !editing && e.key === '?') { e.preventDefault(); UI.dialogs.shortcuts(); return; }
     if (e.altKey && key === 'n') { e.preventDefault(); UI.addObject(false); return; }
+    if (e.altKey && key === 's' && !mod) { e.preventDefault(); UI.addObject(true); return; }
     if (e.key === 'Escape') {
       if (UI.els.modalRoot.firstElementChild) { closeModal(); return; }
       if (document.body.classList.contains('sidebar-open')) { toggleSidebar(false); return; }
@@ -485,6 +673,14 @@
       if (['arrowdown', 'arrowup', 'home', 'end'].indexOf(key) !== -1) {
         e.preventDefault();
         moveRowFocus(t, key);
+        return;
+      }
+      if (e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        if (!t.classList.contains('is-deleted')) {
+          Store.toggleChecked(t.dataset.id);
+          t.focus();
+        }
         return;
       }
       if (e.key === 'Enter' && !state.showInspector) { Store.setInspector(true); return; }
@@ -574,17 +770,26 @@
         case 'new-project': UI.dialogs.newProject(); break;
         case 'open-file': UI.els.fileInput.click(); break;
         case 'open-folder': await UI.doOpenFolder(); break;
+        case 'folder-check': await UI.checkFolderDrift(true); break;
+        case 'folder-reload': await UI.reloadFolder(); break;
+        case 'folder-drift-dismiss': UI.dismissFolderDrift(); break;
+        case 'folder-reconnect': await UI.reconnectFolder(); break;
+        case 'folder-forget': await UI.forgetRememberedFolder(); break;
         case 'save': await UI.doSave(); break;
         case 'save-as-file': UI.doSaveAsFile(); break;
         case 'save-as-folder': await UI.doSaveAsFolder(); break;
         case 'export': UI.dialogs.exportDialog(); break;
-        case 'print': UI.doPrint(); break;
+        case 'print': UI.dialogs.printDialog(); break;
+        case 'print-run': UI.dialogs.runPrint(); break;
         case 'undo': Store.undo(); break;
         case 'redo': Store.redo(); break;
         case 'add-requirement': UI.addObject(false); break;
         case 'add-section': UI.addObject(true); break;
         case 'delete-object': UI.deleteSelected(); break;
+        case 'purge-object': UI.purgeSelected(); break;
         case 'find': focusSearch(); break;
+        case 'search-replace': UI.dialogs.searchReplace(); break;
+        case 'sr-run': UI.dialogs.runReplaceAll(); break;
         case 'new-doc': UI.dialogs.newDocument(); break;
         case 'doc-settings': UI.dialogs.docSettings(); break;
         case 'project-settings': UI.dialogs.projectSettings(); break;
@@ -603,6 +808,16 @@
         case 'git-guide': UI.dialogs.gitGuide(); break;
         case 'select-doc': Store.setDoc(el.dataset.doc); break;
         case 'select-object': Store.select(el.dataset.id); break;
+        case 'save-view': UI.dialogs.saveView(); break;
+        case 'save-view-confirm': UI.dialogs.saveViewConfirm(); break;
+        case 'delete-view': UI.deleteActiveView(); break;
+        case 'clear-checked': Store.clearChecked(); break;
+        case 'bulk-edit-attrs': UI.dialogs.bulkAttrs(); break;
+        case 'bulk-edit-links': UI.dialogs.bulkLinks(); break;
+        case 'bulk-attrs-run': UI.dialogs.runBulkAttrs(); break;
+        case 'bulk-links-run': UI.dialogs.runBulkLinks(); break;
+        case 'export-save-preset': UI.dialogs.saveExportPreset(); break;
+        case 'export-delete-preset': UI.dialogs.deleteExportPreset(); break;
         case 'toggle-collapse': Store.toggleCollapse(state.currentDocId + ':' + String(el.dataset.id).replace(/^.*-(\d+)$/, '$1')); break;
         case 'show-links': UI.selectAndShowLinks(el.dataset.id); break;
         case 'clear-search': Store.setSearch(''); UI.renderToolbar(); focusSearch(); break;
@@ -629,22 +844,33 @@
         case 'outdent-object': UI.outdentSelected(); break;
         case 'copy-id': copyText(state.selectedId); break;
         case 'link-add': UI.dialogs.linkPicker(el.dataset.type); break;
-        case 'link-open': openRef(el.dataset.target); break;
+        case 'link-open': openRef(el.dataset.target); if (UI.els.modalRoot.firstElementChild) closeModal(); break;
         case 'link-remove': UI.removeLink(el.dataset.type, el.dataset.target); break;
         case 'clear-suspect': UI.clearSuspect(el.dataset.source, el.dataset.type, el.dataset.target); break;
         case 'attachment-add':
           attachmentTargetRef = state.selectedId;
           UI.els.attachmentInput.click();
           break;
+        case 'attachment-preview': UI.previewAttachment(el.dataset.id); break;
         case 'attachment-remove': UI.removeAttachment(el.dataset.id); break;
         case 'comment-add': UI.addComment(); break;
         case 'comment-resolve': UI.resolveComment(el.dataset.guid); break;
         case 'comment-delete': UI.deleteComment(el.dataset.guid); break;
         case 'matrix-toggle': UI.toggleMatrixLink(el.dataset.source, el.dataset.target); break;
+        case 'matrix-unlinked': Store.setMatrix({ unlinkedOnly: !state.matrix.unlinkedOnly }); break;
+        case 'matrix-clear-filter': Store.setMatrix({ query: '', unlinkedOnly: false }); break;
+        case 'matrix-export': UI.exportMatrixCsv(); break;
         case 'baseline-create': UI.dialogs.baselineCreate(); break;
         case 'baseline-restore': UI.restoreBaseline(el.dataset.id); break;
+        case 'baseline-restore-confirm': UI.dialogs.confirmRestoreBaseline(); break;
+        case 'baseline-diff': UI.dialogs.showBaselineDiff(el.dataset.id); break;
+        case 'baseline-edit-notes': UI.dialogs.editBaselineNotes(el.dataset.id); break;
+        case 'save-baseline-notes': UI.dialogs.saveBaselineNotes(); break;
         case 'baseline-export': UI.exportBaseline(el.dataset.id); break;
         case 'baseline-delete': UI.deleteBaseline(el.dataset.id); break;
+        case 'compare-object-baseline': UI.dialogs.compareObjectBaseline(el.dataset.ref); break;
+        case 'drilldown': UI.dialogs.showFindings(el.dataset.kind, el.dataset.doc); break;
+        case 'suspect-impact': UI.dialogs.showSuspectImpact(); break;
         case 'dashboard-export': UI.exportDashboard(); break;
         case 'toggle-sidebar': toggleSidebar(); break;
         case 'undelete-object': UI.undeleteSelected(); break;
@@ -679,6 +905,7 @@
     if (state.view !== 'documents') Store.setView('documents');
     Store.select(ref);
   }
+  UI.openRef = openRef;
 
   function copyText(text) {
     if (!text) return;
@@ -757,6 +984,10 @@
   UI.deleteSelected = function () {
     const sel = UI.selectedEntry();
     if (!sel) return;
+    if (RM.deletedKeys(sel.doc).has(sel.doc.id + ':' + sel.obj.id)) {
+      UI.purgeSelected();
+      return;
+    }
     const label = sel.obj.heading ? '"' + sel.obj.heading + '"' : sel.doc.id + '-' + sel.obj.id;
     UI.confirmDialog('Delete object?', 'Delete ' + label + ' and all of its children? Incoming links to the deleted objects will be removed. This can be undone with Ctrl+Z.', function () {
       Store.commit('Delete object', function (p) {
@@ -765,6 +996,25 @@
       Store.select(null);
       UI.toast('Object deleted', 'success');
     });
+  };
+
+  UI.purgeSelected = function () {
+    const sel = UI.selectedEntry();
+    if (!sel) return;
+    const key = sel.doc.id + ':' + sel.obj.id;
+    if (!RM.deletedKeys(sel.doc).has(key)) {
+      UI.toast('Select a deleted object to purge it permanently.', 'info');
+      return;
+    }
+    const label = sel.obj.heading ? '"' + sel.obj.heading + '"' : sel.doc.id + '-' + sel.obj.id;
+    UI.confirmDialog('Purge deleted object?', 'Permanently remove ' + label + ' and everything inside it from the project data? Links to these objects and unused attachments are removed too. It cannot be restored from the deleted list (Ctrl+Z still reverts in this session).', function () {
+      let removed = 0;
+      Store.commit('Purge deleted object', function (p) {
+        removed = RM.purgeObject(p, sel.doc.id, sel.obj.id);
+      });
+      Store.select(null);
+      UI.toast(removed ? 'Object permanently purged' : 'Object could not be purged.', removed ? 'success' : 'info');
+    }, 'Purge permanently');
   };
 
   UI.duplicateSelected = function () {
@@ -829,7 +1079,7 @@
   }
 
   const READ_ONLY_ACTIONS = ['undelete-object', 'inspector-tab', 'inspector-close', 'copy-id', 'delete-object',
-    'toggle-collapse', 'select-object', 'link-open', 'show-links'];
+    'purge-object', 'toggle-collapse', 'select-object', 'link-open', 'show-links', 'attachment-preview'];
 
   /* Deleted objects are read-only: lock every editing control inside the given container. */
   UI.lockForReadOnly = function (root) {
@@ -1021,12 +1271,21 @@
     const files = Array.from(UI.els.attachmentInput.files || []);
     UI.els.attachmentInput.value = '';
     if (!files.length || !attachmentTargetRef) return;
-    const ref = attachmentTargetRef;
+    await UI.addFilesToObject(attachmentTargetRef, files);
+  };
+
+  UI.addFilesToObject = async function (ref, files) {
+    const list = Array.from(files || []);
+    if (!ref || !list.length) return;
     const found = RM.findObject(state.project, ref);
-    if (!found) return;
+    if (!found) { UI.toast('Select an object before dropping attachments.', 'error'); return; }
+    if (RM.deletedKeys(found.doc).has(found.doc.id + ':' + found.obj.id)) {
+      UI.toast('Restore the object before adding attachments.', 'info');
+      return;
+    }
     const pending = [];
     let index = (found.obj.attachments || []).length;
-    for (const file of files) {
+    for (const file of list) {
       try {
         const data = await RM.readFileAsDataUrl(file);
         index += 1;
@@ -1051,15 +1310,275 @@
     UI.toast(pending.length + ' attachment' + (pending.length > 1 ? 's' : '') + ' added', 'success');
   };
 
+  UI.previewAttachment = function (id) {
+    if (UI.dialogs && UI.dialogs.attachmentPreview) UI.dialogs.attachmentPreview(id);
+  };
+
+  UI.exportMatrixCsv = function () {
+    const data = RM.matrixData(state.project, state.matrix);
+    if (!data.sourceDoc || !data.targetDoc) { UI.toast('Choose source and target documents first.', 'error'); return; }
+    const filename = RM.safeFilename(state.project.id, 'project') + '-matrix-' +
+      RM.safeFilename(data.sourceDoc.id, 'source') + '-' + RM.safeFilename(data.targetDoc.id, 'target') + '.csv';
+    RM.download(filename, RM.IO.exportMatrixCsv(state.project, state.matrix), 'text/csv');
+    UI.toast('Downloaded ' + filename, 'success');
+  };
+
   UI.selectAndShowLinks = function (ref) {
     Store.select(ref);
     UI.inspectorTab = 'links';
     UI.views.inspector();
   };
 
+  /* ---------------- saved views and bulk selection ---------------- */
+
+  UI.applySavedView = function (name) {
+    const doc = UI.currentDoc();
+    if (!doc) return;
+    if (!name) {
+      state.search = '';
+      state.statusFilter = '';
+      state.missingOnly = false;
+      Store.persistNow();
+      UI.renderToolbar();
+      UI.renderView();
+      return;
+    }
+    const meta = RM.savedViewMeta(doc, name);
+    if (!meta) {
+      UI.toast('This imported ReqView view has no WishList filter settings.', 'info');
+      UI.renderToolbar();
+      return;
+    }
+    state.search = meta.search || '';
+    state.statusFilter = meta.status || '';
+    state.missingOnly = !!meta.missingOnly;
+    Store.persistNow();
+    UI.renderToolbar();
+    UI.renderView();
+    UI.toast('Applied view "' + name + '"', 'success');
+  };
+
+  UI.deleteActiveView = function () {
+    const doc = UI.currentDoc();
+    if (!doc) return;
+    const name = RM.matchSavedView(doc, {
+      search: state.search, status: state.statusFilter, missingOnly: state.missingOnly
+    });
+    if (!name) { UI.toast('Select a saved view first.', 'info'); return; }
+    UI.confirmDialog('Delete saved view?', 'Delete view "' + name + '" from "' + doc.name + '"? The current filters stay active.', function () {
+      Store.commit('Delete saved view', function (p) {
+        const d = RM.getDoc(p, doc.id);
+        if (d && d.views && d.views[name]) {
+          delete d.views[name];
+          if (!Object.keys(d.views).length) delete d.views;
+          RM.touchDoc(d, state.user);
+        }
+      });
+      UI.toast('View deleted', 'success');
+    }, 'Delete view');
+  };
+
+  UI.syncFilterControls = function () {
+    const doc = UI.currentDoc();
+    const active = doc ? RM.matchSavedView(doc, {
+      search: state.search, status: state.statusFilter, missingOnly: state.missingOnly
+    }) : '';
+    const select = document.getElementById('saved-view-select');
+    if (select) select.value = active;
+    const del = document.getElementById('delete-view-btn');
+    if (del) del.classList.toggle('hidden', !active);
+    const clear = document.getElementById('search-clear-btn');
+    if (clear) clear.classList.toggle('hidden', !state.search);
+  };
+
+  UI.toggleAllChecked = function (checked) {    const inputs = Array.from(UI.els.view.querySelectorAll('tr.req-row:not(.is-deleted) input[data-row-check]'));
+    const refs = inputs.map(function (x) { return x.value; });
+    if (checked) Store.setChecked(state.checkedIds.concat(refs));
+    else Store.setChecked(state.checkedIds.filter(function (ref) { return refs.indexOf(ref) === -1; }));
+  };
+
+  /* ---------------- drag-and-drop reordering ---------------- */
+
+  UI.moveObjectByDrag = function (sourceRef, targetRef, position) {
+    const src = RM.findObject(state.project, sourceRef);
+    const tgt = RM.findObject(state.project, targetRef);
+    if (!src || !tgt || src.doc.id !== tgt.doc.id) return;
+    if (src.doc.id !== state.currentDocId) return;
+    let result = null;
+    Store.commit('Move object', function (p) {
+      const d = RM.getDoc(p, src.doc.id);
+      result = RM.moveObjectTo(d, src.obj.id, tgt.obj.id, position);
+      if (!result) return;
+      const found = RM.findInDoc(d, src.obj.id);
+      if (found) RM.pushHistory(p, found.obj, state.user, { structureAction: result.action });
+      RM.touchDoc(d, state.user);
+    });
+    if (!result) UI.toast('Cannot move an object into itself or one of its children.', 'info');
+    else Store.select(sourceRef);
+  };
+
   /* ===================================================================== */
   /* File operations                                                       */
   /* ===================================================================== */
+
+  function folderState() {
+    return {
+      active: !!folderHandle,
+      handleName: folderHandle ? folderHandle.name : '',
+      rememberedName: rememberedFolder && rememberedFolder.name ? rememberedFolder.name : '',
+      drift: !!folderDrift
+    };
+  }
+  UI.folderState = folderState;
+
+  async function syncFolderSignature() {
+    folderDrift = null;
+    folderDriftNotified = null;
+    if (!folderHandle) { folderSyncSignature = null; UI.renderFolderBanner(); return ''; }
+    try {
+      folderSyncSignature = await RM.IO.computeFolderSignature(folderHandle);
+    } catch (err) {
+      folderSyncSignature = null;
+    }
+    UI.renderFolderBanner();
+    return folderSyncSignature;
+  }
+
+  UI.renderFolderBanner = function () {
+    const el = UI.els.folderBanner;
+    if (!el) return;
+    let html = '';
+    if (folderDrift && folderHandle) {
+      html = '<div class="folder-banner-inner warn"><span class="banner-dot"></span>' +
+        '<div class="banner-text"><strong>Project folder changed on disk.</strong> ' +
+        'Reload to pick up external changes, or keep your local copy and save to overwrite.</div>' +
+        '<div class="banner-actions"><button class="btn btn-primary" data-action="folder-reload">Reload folder</button>' +
+        '<button class="btn btn-ghost" data-action="folder-drift-dismiss">Keep local copy</button></div></div>';
+    } else if (state.mode === 'folder' && !folderHandle && rememberedFolder && rememberedFolder.handle) {
+      const name = rememberedFolder.name || 'project folder';
+      html = '<div class="folder-banner-inner info"><span class="banner-dot"></span>' +
+        '<div class="banner-text"><strong>Reconnect to “' + esc(name) + '”.</strong> ' +
+        'This browser remembered the folder from a previous session. Allow access to save directly again.</div>' +
+        '<div class="banner-actions"><button class="btn btn-primary" data-action="folder-reconnect">Reconnect</button>' +
+        '<button class="btn btn-ghost" data-action="folder-forget">Forget</button></div></div>';
+    }
+    if (!html) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = html;
+  };
+
+  UI.restoreRememberedFolder = function () {
+    if (!RM.IO.recallFolderHandle) return Promise.resolve();
+    return RM.IO.recallFolderHandle().then(function (record) {
+      if (record && record.handle) {
+        rememberedFolder = record;
+        UI.renderFolderBanner();
+      }
+    }).catch(function () { /* ignore */ });
+  };
+
+  UI.checkFolderDrift = async function (manual) {
+    if (!folderHandle) {
+      if (manual) UI.toast(state.mode === 'folder'
+        ? 'Reconnect to the remembered folder before checking for external changes.'
+        : 'Open or save a project folder before checking for external changes.', 'info');
+      return false;
+    }
+    if (folderCheckBusy) return false;
+    folderCheckBusy = true;
+    try {
+      let sig = '';
+      try { sig = await RM.IO.computeFolderSignature(folderHandle); }
+      catch (err) { if (manual) UI.toast('Cannot read the project folder.', 'error'); return false; }
+      if (!folderSyncSignature) {
+        folderSyncSignature = sig;
+        if (manual) UI.toast('Project folder is up to date.', 'success');
+        return false;
+      }
+      if (sig !== folderSyncSignature && sig !== folderDriftNotified) {
+        folderDrift = { signature: sig };
+        folderDriftNotified = sig;
+        UI.renderFolderBanner();
+        if (manual) UI.toast('Project folder changed on disk. Choose Reload or Keep local copy.', 'info');
+        return true;
+      }
+      if (manual) {
+        UI.toast(folderDrift ? 'Folder changes are waiting for your decision in the banner above.' : 'Project folder is up to date.', folderDrift ? 'info' : 'success');
+      }
+      return false;
+    } finally {
+      folderCheckBusy = false;
+    }
+  };
+
+  UI.dismissFolderDrift = function () {
+    folderDrift = null;
+    UI.renderFolderBanner();
+    UI.toast('Local copy kept. Save to overwrite the project folder when ready.', 'info');
+  };
+
+  UI.reloadFolder = async function () {
+    if (!folderHandle) { UI.toast('Reconnect or open the project folder first.', 'error'); return; }
+    function doReload() {
+      RM.IO.loadProjectFromDirectory(folderHandle).then(async function (result) {
+        const name = folderHandle.name || state.folderName;
+        Store.setProject(result.project, { mode: 'folder', folderName: name, source: 'folder-reload' });
+        await syncFolderSignature();
+        UI.toast('Reloaded folder ' + name, 'success');
+        UI.showImportReport(result.report, name);
+      }).catch(function (err) {
+        UI.toast(err.message || String(err), 'error');
+      });
+    }
+    if (state.dirty) {
+      UI.confirmDialog('Reload folder?', 'The folder changed on disk. Reloading discards unsaved changes in the working copy.', doReload, 'Reload folder');
+    } else {
+      doReload();
+    }
+  };
+
+  UI.reconnectFolder = async function () {
+    if (!rememberedFolder || !rememberedFolder.handle) {
+      UI.toast('No remembered folder is available. Open the project folder again.', 'info');
+      return;
+    }
+    const handle = rememberedFolder.handle;
+    try {
+      if (handle.queryPermission) {
+        let permission = await handle.queryPermission({ mode: 'readwrite' });
+        if (permission !== 'granted' && handle.requestPermission) {
+          permission = await handle.requestPermission({ mode: 'readwrite' });
+        }
+        if (permission !== 'granted') {
+          UI.toast('Permission to reconnect the folder was not granted.', 'error');
+          return;
+        }
+      }
+    } catch (err) {
+      UI.toast('Cannot request folder permission: ' + (err.message || String(err)), 'error');
+      return;
+    }
+    folderHandle = handle;
+    rememberedFolder = null;
+    if (handle.name) state.folderName = handle.name;
+    Store.persistNow();
+    await syncFolderSignature();
+    UI.renderHeader();
+    UI.renderSidebar();
+    UI.toast('Reconnected to folder ' + (handle.name || ''), 'success');
+    if (state.dirty) UI.toast('You have unsaved changes. Use Save to write them to the folder.', 'info');
+  };
+
+  UI.forgetRememberedFolder = async function () {
+    rememberedFolder = null;
+    if (RM.IO.forgetFolderHandle) await RM.IO.forgetFolderHandle();
+    UI.renderFolderBanner();
+    UI.toast('Remembered folder forgotten', 'info');
+  };
 
   UI.doOpenFolder = async function () {
     if (typeof window.showDirectoryPicker !== 'function') {
@@ -1068,8 +1587,10 @@
     }
     try {
       const result = await RM.IO.openFolder();
-      folderHandle = result.handle;
       Store.setProject(result.project, { mode: 'folder', folderName: result.folderName });
+      folderHandle = result.handle;
+      await syncFolderSignature();
+      RM.IO.rememberFolderHandle(folderHandle);
       UI.toast('Opened folder ' + result.folderName, 'success');
       UI.showImportReport(result.report, result.folderName);
     } catch (err) {
@@ -1083,6 +1604,7 @@
       if (state.mode === 'folder' && folderHandle) {
         await RM.IO.saveFolder(state.project, folderHandle);
         Store.markSaved({ mode: 'folder', folderName: state.folderName });
+        await syncFolderSignature();
         UI.toast('Project folder saved', 'success');
       } else if (state.mode === 'folder' && !folderHandle) {
         await UI.doSaveAsFolder();
@@ -1112,6 +1634,8 @@
       const result = await RM.IO.saveFolderAs(state.project);
       folderHandle = result.handle;
       Store.markSaved({ mode: 'folder', folderName: result.folderName });
+      RM.IO.rememberFolderHandle(folderHandle);
+      await syncFolderSignature();
       UI.toast('Saved project folder ' + result.folderName, 'success');
     } catch (err) {
       if (err && err.name === 'AbortError') return;
@@ -1119,8 +1643,10 @@
     }
   };
 
-  UI.doPrint = function () {
-    const html = RM.IO.exportHtml(state.project, [state.currentDocId]);
+  UI.doPrint = function (printOpts) {
+    const o = printOpts || {};
+    const docs = o.docIds && o.docIds.length ? o.docIds : [state.currentDocId];
+    const html = RM.IO.exportHtml(state.project, docs, o.options || {});
     const frame = document.createElement('iframe');
     frame.style.position = 'fixed';
     frame.style.right = '0';
@@ -1147,19 +1673,15 @@
   };
 
   UI.restoreBaseline = function (id) {
-    const baseline = Store.listBaselines().find(function (b) { return b.id === id; });
-    if (!baseline) return;
-    UI.confirmDialog('Restore baseline?', 'Restore "' + baseline.name + '" from ' + RM.formatDateTime(baseline.createdOn) + '? Current changes can be undone with Ctrl+Z.', function () {
-      Store.restoreBaseline(id);
-      UI.toast('Baseline restored', 'success');
-    });
+    if (!Store.getBaseline(id)) return;
+    UI.dialogs.baselineRestoreConfirm(id);
   };
 
   UI.exportBaseline = function (id) {
     const result = Store.exportBaseline(id);
     if (!result) return;
     const filename = RM.safeFilename(result.baseline.name, 'baseline') + '.reqw';
-    RM.download(filename, JSON.stringify(result.project, null, 2), 'application/json');
+    RM.download(filename, RM.IO.serializeProject(result.project), 'application/json');
     UI.toast('Downloaded ' + filename, 'success');
   };
 

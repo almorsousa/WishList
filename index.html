@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="WishList — an offline-first, Git-native requirements management workbench for HW/SW and systems engineering.">
 <title>WishList — Requirements Management</title>
-<link rel="stylesheet" href="css/app.css?v=0.4.0">
-<link rel="stylesheet" href="css/components.css?v=0.4.0">
+<link rel="stylesheet" href="css/app.css?v=0.5.0">
+<link rel="stylesheet" href="css/components.css?v=0.5.0">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -58,6 +58,7 @@
           <button data-action="new-project">New Project…</button>
           <button data-action="open-file">Open Project File…<kbd>Ctrl O</kbd></button>
           <button data-action="open-folder">Open Project Folder…</button>
+          <button data-action="folder-check" title="Check the open project folder for external changes">Check Folder for Changes</button>
           <hr>
           <button data-action="save">Save<kbd>Ctrl S</kbd></button>
           <button data-action="save-as-file">Save As File…</button>
@@ -78,6 +79,7 @@
           <button data-action="delete-object">Delete Object<kbd>Del</kbd></button>
           <hr>
           <button data-action="find">Find<kbd>Ctrl F</kbd></button>
+          <button data-action="search-replace">Search and Replace…<kbd>Ctrl Shift F</kbd></button>
         </div>
       </div>
       <div class="menu" data-menu="project">
@@ -143,6 +145,7 @@
     </aside>
 
     <main id="workspace">
+      <div id="folder-banner" class="folder-banner hidden" role="status" aria-live="polite"></div>
       <div id="toolbar" class="toolbar"></div>
       <div id="view" class="view" tabindex="-1"></div>
     </main>
@@ -158,16 +161,17 @@
 <input type="file" id="folder-input" webkitdirectory multiple hidden>
 <input type="file" id="attachment-input" multiple hidden>
 
-<script src="js/util.js?v=0.4.0"></script>
-<script src="js/model.js?v=0.4.0"></script>
-<script src="js/sample.js?v=0.4.0"></script>
-<script src="js/store.js?v=0.4.0"></script>
-<script src="js/io.js?v=0.4.0"></script>
-<script src="js/selftest.js?v=0.4.0"></script>
-<script src="js/ui.js?v=0.4.0"></script>
-<script src="js/ui-views.js?v=0.4.0"></script>
-<script src="js/ui-views2.js?v=0.4.0"></script>
-<script src="js/ui-dialogs.js?v=0.4.0"></script>
-<script src="js/app.js?v=0.4.0"></script>
+<script src="js/util.js?v=0.5.0"></script>
+<script src="js/model.js?v=0.5.0"></script>
+<script src="js/analysis.js?v=0.5.0"></script>
+<script src="js/sample.js?v=0.5.0"></script>
+<script src="js/store.js?v=0.5.0"></script>
+<script src="js/io.js?v=0.5.0"></script>
+<script src="js/selftest.js?v=0.5.0"></script>
+<script src="js/ui.js?v=0.5.0"></script>
+<script src="js/ui-views.js?v=0.5.0"></script>
+<script src="js/ui-views2.js?v=0.5.0"></script>
+<script src="js/ui-dialogs.js?v=0.5.0"></script>
+<script src="js/app.js?v=0.5.0"></script>
 </body>
 </html>

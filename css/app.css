@@ -7,8 +7,8 @@
   --line: #e2e8f0;
   --line-strong: #cbd5e1;
   --text: #1e293b;
-  --muted: #64748b;
-  --faint: #94a3b8;
+  --muted: #475569;
+  --faint: #64748b;
   --accent: #2563eb;
   --accent-2: #1d4ed8;
   --accent-soft: #eff6ff;
@@ -37,8 +37,8 @@ body.theme-dark {
   --line: #1f2937;
   --line-strong: #334155;
   --text: #e2e8f0;
-  --muted: #94a3b8;
-  --faint: #64748b;
+  --muted: #cbd5e1;
+  --faint: #94a3b8;
   --accent: #60a5fa;
   --accent-2: #93c5fd;
   --accent-soft: #172554;
@@ -64,6 +64,12 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--accent); }
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.search-box input:focus-visible, .rich-editor:focus-visible { outline: none; }
+.req-table :where(button, input, select):focus-visible { outline-offset: 1px; }
 code { font-family: var(--mono); font-size: .92em; background: var(--panel-3); padding: 1px 4px; border-radius: 4px; }
 kbd {
   font-family: var(--mono); font-size: 10.5px; color: var(--muted);
@@ -488,6 +494,56 @@ button.link-chip:hover { border-color: var(--accent-line); color: var(--accent-2
 .history-summary { font-size: 12px; line-height: 1.4; word-break: break-word; }
 .history-meta { font-size: 10.5px; color: var(--faint); margin-top: 1px; }
 
+/* ---------------- saved views, bulk selection, drag, banners ---------------- */
+.col-check { width: 38px; text-align: center; padding-left: 8px !important; padding-right: 4px !important; }
+.col-check input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
+.req-row.checked:not(.selected) td { background: var(--accent-soft); }
+.row-drag {
+  width: 18px; height: 22px; flex: none; display: grid; place-items: center;
+  border-radius: 4px; color: var(--faint); cursor: grab;
+}
+.row-drag:hover { color: var(--text); background: var(--panel-3); }
+.row-drag:active { cursor: grabbing; }
+.row-drag .icon { width: 15px; height: 15px; transform: rotate(90deg); }
+.row-drag.empty { visibility: hidden; }
+.req-row.dragging { opacity: .45; }
+.req-row.drop-before > td { box-shadow: inset 0 3px 0 var(--accent); }
+.req-row.drop-after > td { box-shadow: inset 0 -3px 0 var(--accent); }
+.req-row.drop-inside > td { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -2px; }
+
+.toolbar-bulk {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  padding: 3px 7px; border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 7px;
+}
+.bulk-count { font-size: 11px; font-weight: 700; color: var(--accent-2); white-space: nowrap; }
+.saved-view-field span { white-space: nowrap; }
+.saved-view-field .toolbar-select { max-width: 170px; }
+.matrix-search-box { min-width: 190px; }
+
+.folder-banner {
+  flex: none; padding: 8px 12px; border-bottom: 1px solid var(--line);
+  background: var(--panel-2); font-size: 12.5px; line-height: 1.45;
+}
+.folder-banner-inner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.banner-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--accent); }
+.folder-banner-inner.warn .banner-dot { background: var(--amber); }
+.folder-banner-inner.warn { color: var(--text); }
+.banner-text { flex: 1; min-width: 220px; }
+.banner-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.icon-btn { min-width: 30px; min-height: 30px; }
+.mini-btn { min-height: 28px; }
+.menu-panel button { min-height: 34px; }
+.toolbar-select, .search-box { min-height: 34px; }
+@media (pointer: coarse) {
+  .icon-btn { width: 40px; height: 40px; }
+  .mini-btn { min-height: 38px; padding: 6px 10px; }
+  .menu-panel button, .side-item, .doc-item { min-height: 42px; }
+  .req-table td { height: 42px; }
+  .cell-select { padding: 6px 5px; }
+  .col-check input[type="checkbox"] { width: 20px; height: 20px; }
+}
+
 /* ---------------- responsive ---------------- */
 @media (max-width: 1200px) {
   #inspector { width: 360px; }
@@ -516,4 +572,10 @@ button.link-chip:hover { border-color: var(--accent-line); color: var(--accent-2
   .drawer-toggle { display: inline-flex; }
   .toolbar-note { display: none; }
   .search-box { min-width: 150px; }
+  .toolbar-bulk { width: 100%; }
+  .saved-view-field > span { display: none; }
+  .saved-view-field .toolbar-select { max-width: 140px; }
+  .matrix-search-box { min-width: 140px; flex: 1 1 160px; }
+  .folder-banner { padding: 7px 9px; }
+  .banner-actions { width: 100%; }
 }

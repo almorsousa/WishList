@@ -3,7 +3,7 @@
   'use strict';
   const RM = (window.RM = window.RM || {});
 
-  function pretty(value) { return JSON.stringify(value, null, 2); }
+  function pretty(value) { return RM.stableStringify(value, 2) + '\n'; }
 
   function docFilename(doc) { return RM.safeFilename(doc.id, 'document') + '.json'; }
 
@@ -23,7 +23,7 @@
   function serializeProject(project) {
     const p = RM.normalizeProject(project);
     delete p.configFiles;
-    return pretty(p);
+    return RM.stableStringify(p, 2) + '\n';
   }
 
   function downloadProject(project) {
@@ -225,6 +225,100 @@
     await writable.close();
   }
 
+  async function ensureGitAttributes(dirHandle) {
+    let existing = '';
+    try {
+      const handle = await dirHandle.getFileHandle('.gitattributes');
+      const file = await handle.getFile();
+      existing = await file.text();
+    } catch (err) {
+      existing = '';
+    }
+    const lines = existing.split(/\r?\n/).map(function (line) { return line.trim(); });
+    const wanted = ['*.json text eol=lf', '*.reqw text eol=lf'];
+    const missing = wanted.filter(function (line) { return lines.indexOf(line) === -1; });
+    if (!missing.length) return;
+    let out = existing ? existing.replace(/\s*$/, '\n') : '# WishList: stable LF line endings for clean Git diffs\n';
+    out += missing.join('\n') + '\n';
+    await writeTextFile(dirHandle, '.gitattributes', out);
+  }
+
+  /* Signature of folder contents used to detect external working-copy changes. */
+  async function computeFolderSignature(dirHandle) {
+    if (!dirHandle) return '';
+    const parts = [];
+    async function walk(dir, prefix) {
+      for await (const entry of dir.values()) {
+        if (!entry || !entry.name) continue;
+        if (entry.name === '.git' || entry.name === 'node_modules') continue;
+        const path = prefix ? prefix + '/' + entry.name : entry.name;
+        if (entry.kind === 'directory') {
+          await walk(entry, path);
+          continue;
+        }
+        let size = 0;
+        let mtime = 0;
+        try {
+          const file = await entry.getFile();
+          size = file.size || 0;
+          mtime = file.lastModified || 0;
+        } catch (err) { /* ignore unreadable file */ }
+        parts.push(path + ':' + size + ':' + mtime);
+      }
+    }
+    await walk(dirHandle, '');
+    return parts.sort().join('|');
+  }
+
+  /* ---------------- remembered folder handles (IndexedDB) ---------------- */
+
+  const HANDLE_DB = 'reqforge.handles';
+  const HANDLE_STORE = 'handles';
+  const HANDLE_KEY = 'folder';
+
+  function openHandleDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('IndexedDB is not available in this browser.')); return; }
+      const req = window.indexedDB.open(HANDLE_DB, 1);
+      req.onupgradeneeded = function () {
+        if (!req.result.objectStoreNames.contains(HANDLE_STORE)) {
+          req.result.createObjectStore(HANDLE_STORE);
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error('Folder handle storage cannot be opened.')); };
+    });
+  }
+
+  function handleTx(mode, work) {
+    return openHandleDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        const tx = db.transaction(HANDLE_STORE, mode);
+        const request = work(tx.objectStore(HANDLE_STORE));
+        tx.oncomplete = function () { db.close(); resolve(request ? request.result : undefined); };
+        tx.onerror = function () { db.close(); reject(tx.error || new Error('Folder handle storage failed.')); };
+        tx.onabort = function () { db.close(); reject(tx.error || new Error('Folder handle storage was aborted.')); };
+      });
+    });
+  }
+
+  function rememberFolderHandle(dirHandle) {
+    if (!dirHandle) return Promise.resolve();
+    return handleTx('readwrite', function (store) {
+      return store.put({ handle: dirHandle, name: dirHandle.name || '', rememberedOn: RM.now() }, HANDLE_KEY);
+    }).catch(function () { return null; });
+  }
+
+  function recallFolderHandle() {
+    return handleTx('readonly', function (store) { return store.get(HANDLE_KEY); })
+      .catch(function () { return null; });
+  }
+
+  function forgetFolderHandle() {
+    return handleTx('readwrite', function (store) { return store.delete(HANDLE_KEY); })
+      .catch(function () { return null; });
+  }
+
   async function saveFolder(project, dirHandle) {
     if (!dirHandle) throw new Error('No folder is open.');
     if (dirHandle.queryPermission) {
@@ -237,6 +331,7 @@
 
     const config = folderConfig(project);
     await writeTextFile(dirHandle, 'project.json', pretty(config));
+    await ensureGitAttributes(dirHandle);
 
     const docsDir = await dirHandle.getDirectoryHandle('documents', { create: true });
     const expected = new Set();
@@ -384,7 +479,8 @@
     return html.join('\n');
   }
 
-  function exportHtml(project, docIds) {
+  function exportHtml(project, docIds, opts) {
+    const o = Object.assign({ cover: true, toc: true, pageBreaks: true, footer: true }, opts || {});
     const ids = docIds && docIds.length ? docIds : project.documents.map(function (d) { return d.id; });
     const docs = ids.map(function (id) { return docById(project, id); }).filter(Boolean);
     const generated = RM.formatDateTime(RM.now());
@@ -398,26 +494,41 @@
         '<h1>' + RM.escapeHtml(doc.name) + '</h1></header>' +
         renderDocTree(project, doc) + '</section>';
     }).join('\n');
-
+    const cover = o.cover
+      ? '<header class="cover"><div class="cover-mark">WishList</div>' +
+        '<h1>' + RM.escapeHtml(project.id) + '</h1>' +
+        '<p class="lede">' + RM.escapeHtml(project.description || '') + '</p>' +
+        '<dl class="meta"><div><dt>Project</dt><dd>' + RM.escapeHtml(project.id) + '</dd></div>' +
+        '<div><dt>Documents</dt><dd>' + docs.length + '</dd></div>' +
+        '<div><dt>Generated</dt><dd>' + RM.escapeHtml(generated) + '</dd></div></dl></header>'
+      : '';
+    const contents = o.toc ? '<nav class="toc"><h2>Contents</h2><ol>' + toc + '</ol></nav>' : '';
+    const footer = o.footer
+      ? '<footer class="report-foot">Generated by WishList — Git-native requirements management. ' +
+        'Data format compatible with ReqView 2.22.</footer>'
+      : '';
+    const bodyClass = o.pageBreaks ? ' class="page-breaks"' : '';
     return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + RM.escapeHtml(project.id) + ' — Requirements Specification</title>' +
-      '<style>' + reportCss() + '</style></head><body>' +
-      '<header class="cover"><div class="cover-mark">WishList</div>' +
-      '<h1>' + RM.escapeHtml(project.id) + '</h1>' +
-      '<p class="lede">' + RM.escapeHtml(project.description || '') + '</p>' +
-      '<dl class="meta"><div><dt>Project</dt><dd>' + RM.escapeHtml(project.id) + '</dd></div>' +
-      '<div><dt>Documents</dt><dd>' + docs.length + '</dd></div>' +
-      '<div><dt>Generated</dt><dd>' + RM.escapeHtml(generated) + '</dd></div></dl>' +
-      '</header>' +
-      '<nav class="toc"><h2>Contents</h2><ol>' + toc + '</ol></nav>' +
-      '<main>' + body + '</main>' +
-      '<footer class="report-foot">Generated by WishList — Git-native requirements management. ' +
-      'Data format compatible with ReqView 2.22.</footer>' +
+      '<style>' + reportCss(o) + '</style></head><body' + bodyClass + '>' +
+      cover + contents + '<main>' + body + '</main>' + footer +
       '</body></html>';
   }
 
-  function reportCss() {
+  function reportCss(options) {
+    const o = options || {};
+    const pageBreaks = o.pageBreaks !== false;
+    const printRules = [
+      'body{background:#fff}',
+      'main,.toc{border:0;max-width:none;padding:0;margin:0}',
+      '.cover{print-color-adjust:exact;-webkit-print-color-adjust:exact}',
+      '.req,.attrs,.links,.section-text,.attachments figure,tr,img{break-inside:avoid}',
+      'h2,h3,h4,h5,.doc-head{break-after:avoid}',
+      '.req-body{orphans:3;widows:3}',
+      pageBreaks ? '.page-breaks .cover{break-after:page}.page-breaks .toc{break-after:page}.page-breaks main .doc + .doc{break-before:page}' : '',
+      '@page{margin:16mm}'
+    ].join('');
     return [
       ':root{--ink:#1e293b;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--bg:#fff}',
       '*{box-sizing:border-box}',
@@ -460,7 +571,7 @@
       'figcaption{font-size:11px;color:var(--muted);margin-top:4px}',
       '.report-foot{max-width:1180px;margin:0 auto 48px;padding:0 9vw;color:var(--muted);font-size:12px}',
       '.muted{color:var(--muted)}',
-      '@media print{body{background:#fff}main,.toc{border:0;max-width:none;padding:0;margin:0}.cover{print-color-adjust:exact;-webkit-print-color-adjust:exact}.req,.attrs,.links,.section-text{break-inside:avoid}h2,h3,h4{break-after:avoid}@page{margin:16mm}}'
+      '@media print{' + printRules + '}'
     ].join('\n');
   }
 
@@ -531,11 +642,17 @@
     return '\ufeff' + lines.join('\r\n');
   }
 
-  function exportMarkdown(project, docIds) {
+  function exportMarkdown(project, docIds, options) {
+    const o = Object.assign({ toc: true }, options || {});
     const ids = docIds && docIds.length ? docIds : project.documents.map(function (d) { return d.id; });
     const docs = ids.map(function (id) { return docById(project, id); }).filter(Boolean);
     const out = ['# ' + project.id, '', project.description || '', '',
       '_Generated by WishList on ' + RM.formatDateTime(RM.now()) + '_', ''];
+    if (o.toc && docs.length > 1) {
+      out.push('## Contents', '');
+      docs.forEach(function (doc) { out.push('- ' + doc.name + ' (' + doc.id + ')'); });
+      out.push('');
+    }
 
     docs.forEach(function (doc) {
       out.push('---', '', '# ' + doc.name + ' (' + doc.id + ')', '');
@@ -574,6 +691,25 @@
     return out.join('\n');
   }
 
+  function exportMatrixCsv(project, matrix) {
+    const data = RM.matrixData(project, matrix || {});
+    if (!data.sourceDoc || !data.targetDoc) return '\ufeff';
+    const header = ['Source ID', 'Source Title'].concat(data.targetObjs.map(function (obj) {
+      return data.targetDoc.id + '-' + obj.id + ' ' + RM.truncate(RM.objectTitle(obj), 60);
+    }));
+    const lines = [header.map(RM.csvCell).join(',')];
+    data.sourceObjs.forEach(function (obj) {
+      const ref = data.sourceDoc.id + '-' + obj.id;
+      const row = [ref, RM.objectTitle(obj)];
+      data.targetObjs.forEach(function (target) {
+        const targetRef = data.targetDoc.id + '-' + target.id;
+        row.push(RM.hasLink(obj, data.type, targetRef) ? 'X' : '');
+      });
+      lines.push(row.map(RM.csvCell).join(','));
+    });
+    return '\ufeff' + lines.join('\r\n');
+  }
+
   function dashboardHtml(project) {
     const stats = RM.projectStats(project);
     const cards = [
@@ -604,8 +740,13 @@
     exportHtml: exportHtml,
     exportCsv: exportCsv,
     exportMarkdown: exportMarkdown,
+    exportMatrixCsv: exportMatrixCsv,
     dashboardHtml: dashboardHtml,
     reportCss: reportCss,
+    computeFolderSignature: computeFolderSignature,
+    rememberFolderHandle: rememberFolderHandle,
+    recallFolderHandle: recallFolderHandle,
+    forgetFolderHandle: forgetFolderHandle,
     linkTargetInfo: linkTargetInfo,
     collectIncoming: collectIncoming
   };

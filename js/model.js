@@ -332,6 +332,34 @@
     return removedIds.length;
   };
 
+  /** Permanently removes an object that is marked deleted (or inside a deleted section). */
+  RM.purgeObject = function (project, docId, objectId) {
+    const doc = RM.getDoc(project, docId);
+    if (!doc) return 0;
+    const found = RM.findInDoc(doc, objectId);
+    if (!found) return 0;
+    if (!RM.deletedKeys(doc).has(doc.id + ':' + found.obj.id)) return 0;
+    const removedIds = [];
+    const attachmentIds = [];
+    (function collect(obj) {
+      removedIds.push(RM.fullId(doc, obj));
+      (obj.attachments || []).forEach(function (id) { attachmentIds.push(id); });
+      (obj.children || []).forEach(collect);
+    })(found.obj);
+    const list = found.parent ? (found.parent.children || []) : doc.data;
+    const idx = list.indexOf(found.obj);
+    if (idx >= 0) list.splice(idx, 1);
+    RM.removeLinksTo(project, new Set(removedIds));
+    attachmentIds.forEach(function (id) {
+      const stillUsed = RM.allObjects(project).some(function (entry) {
+        return (entry.obj.attachments || []).indexOf(id) !== -1;
+      });
+      if (!stillUsed) delete project.attachments[id];
+    });
+    RM.touchDoc(doc, null);
+    return removedIds.length;
+  };
+
   /** Keys ("DOC:id") of objects that are deleted or sit inside a deleted section. */
   RM.deletedKeys = function (doc) {
     const out = new Set();
@@ -949,6 +977,71 @@
     childList.splice(childIdx, 1);
     parentList.splice(parentIdx + 1, 0, found.obj);
     return true;
+  };
+
+  function objectDepth(doc, objectId) {
+    let target = null;
+    (function walk(list, depth) {
+      if (target) return;
+      (list || []).forEach(function (obj) {
+        if (target) return;
+        if (String(obj.id) === String(objectId)) { target = depth; return; }
+        if (obj.children) walk(obj.children, depth + 1);
+      });
+    })(doc.data, 0);
+    return target;
+  }
+
+  function subtreeContains(obj, objectId) {
+    if (String(obj.id) === String(objectId)) return true;
+    return (obj.children || []).some(function (child) { return subtreeContains(child, objectId); });
+  }
+
+  /**
+   * Moves an object before/after a sibling or inside a section target.
+   * Returns { parentId, action } with a ReqView history structure action, or null when invalid.
+   */
+  RM.moveObjectTo = function (doc, sourceId, targetId, position) {
+    const sourceNode = RM.findInDoc(doc, sourceId);
+    const targetNode = RM.findInDoc(doc, targetId);
+    if (!sourceNode || !targetNode) return null;
+    if (sourceNode.obj === targetNode.obj) return null;
+    if (subtreeContains(sourceNode.obj, targetNode.obj.id)) return null;
+    const oldParentId = sourceNode.parent ? sourceNode.parent.id : null;
+    const oldDepth = objectDepth(doc, sourceNode.obj.id);
+    const srcList = sourceNode.parent ? (sourceNode.parent.children || []) : doc.data;
+    const oldIndex = srcList.indexOf(sourceNode.obj);
+    if (oldIndex < 0) return null;
+    srcList.splice(oldIndex, 1);
+    const targetAfter = RM.findInDoc(doc, targetId);
+    if (!targetAfter) {
+      srcList.splice(oldIndex, 0, sourceNode.obj);
+      return null;
+    }
+    let pos = position || 'after';
+    if (pos === 'inside' && !targetAfter.obj.heading) pos = 'after';
+    let destList;
+    if (pos === 'inside') {
+      if (!targetAfter.obj.children) targetAfter.obj.children = [];
+      destList = targetAfter.obj.children;
+      destList.push(sourceNode.obj);
+    } else {
+      destList = targetAfter.parent ? (targetAfter.parent.children || []) : doc.data;
+      const targetIndex = destList.indexOf(targetAfter.obj);
+      destList.splice(targetIndex + (pos === 'before' ? 0 : 1), 0, sourceNode.obj);
+    }
+    const newParentId = pos === 'inside' ? targetAfter.obj.id : (targetAfter.parent ? targetAfter.parent.id : null);
+    const newDepth = objectDepth(doc, sourceNode.obj.id);
+    let action;
+    if (oldParentId === newParentId) {
+      const newIndex = destList.indexOf(sourceNode.obj);
+      action = newIndex < oldIndex ? 'SwapUp' : 'SwapDown';
+    } else if (newDepth > oldDepth) {
+      action = 'Demote';
+    } else {
+      action = 'Promote';
+    }
+    return { parentId: newParentId, action: action };
   };
 
   RM.cloneSubtree = function (doc, obj, project) {

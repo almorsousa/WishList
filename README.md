@@ -26,15 +26,24 @@ until you save a `.reqw` file or a project folder.
 
 - **Documents and requirements** — sections, requirements, rich-text descriptions and custom
   attributes (text, number, date, boolean, enum).
-- **Traceability** — typed links with suspect tracking, a clickable matrix and coverage
-  statistics.
-- **Review and history** — per-object history, comments, attachments, activity and baselines.
-- **Editing** — undo/redo, search and filters, move/indent/outdent, duplicate, delete and restore.
-- **Files** — open/save `.reqw` files or project folders, and export HTML, CSV, Markdown or a
-  dashboard report.
+- **Search and views** — per-document filters, editable saved views (including a default view),
+  and project-wide search and replace.
+- **Authoring** — multi-select rows with bulk attribute/link edits, drag to reorder, duplicate,
+  delete/restore, and permanent purge of deleted objects. Attachments support drag-and-drop and
+  inline previews.
+- **Traceability** — typed links with suspect tracking, suspect-link impact analysis, a filterable
+  matrix with CSV export and coverage statistics.
+- **Analysis and review** — dashboard drill-downs for coverage gaps, orphan and unverified
+  requirements, per-object history, resolvable comments, activity and baselines with notes,
+  comparison, diff and restore preview.
+- **Export and print** — HTML, CSV, Markdown or dashboard reports, reusable export presets, cover
+  page/contents/page-break controls, and a print dialog with scope and layout options.
+- **Files and Git** — open/save `.reqw` files or project folders, stable Git-friendly JSON,
+  automatic `.gitattributes`, external folder-change detection with safe reload, and remembered
+  folder reconnection where the browser supports it.
 
-Deleted requirements stay visible (crossed out and read-only) so they can be restored, but are
-left out of statistics, the matrix and all exports.
+Deleted requirements stay visible (crossed out and read-only) so they can be restored or purged,
+but are left out of statistics, the matrix and all exports.
 
 ## Project layout
 
@@ -50,8 +59,8 @@ left out of statistics, the matrix and all exports.
 ## Testing
 
 WishList has a built-in self-check: open **Help → About WishList** and tick **Run self-tests**. It
-runs the model and file-format checks in place and reports the pass/fail summary without leaving
-the app. The same script exposes `RM.SelfTests.run()` in the browser console.
+runs the model, analysis and file-format checks in place and reports the pass/fail summary without
+leaving the app. The same script exposes `RM.SelfTests.run()` in the browser console.
 
 Validate an exported project against the official ReqView 2.22 schemas:
 

@@ -3,7 +3,7 @@
   'use strict';
   const RM = (window.RM = window.RM || {});
 
-  RM.VERSION = '0.4.0';
+  RM.VERSION = '0.5.0';
 
   RM.uid = function () {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -252,4 +252,41 @@
   RM.clamp = function (n, min, max) { return Math.max(min, Math.min(max, n)); };
 
   RM.plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); };
+
+  /* Deterministic JSON for Git-friendly folder and project files. */
+  RM.stableStringify = function (value, space) {
+    function sortValue(v) {
+      if (Array.isArray(v)) return v.map(sortValue);
+      if (v && typeof v === 'object') {
+        const out = {};
+        Object.keys(v).sort().forEach(function (k) { out[k] = sortValue(v[k]); });
+        return out;
+      }
+      return v;
+    }
+    return JSON.stringify(sortValue(value), null, space == null ? 2 : space);
+  };
+
+  RM.escapeRegExp = function (text) {
+    return String(text == null ? '' : text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  };
+
+  RM.dataUrlToText = function (dataUrl) {
+    const parts = String(dataUrl || '').split(',');
+    if (parts.length < 2) return '';
+    const meta = parts[0] || '';
+    const payload = parts.slice(1).join(',');
+    try {
+      if (/;base64/i.test(meta)) {
+        const raw = atob(payload);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+        if (typeof TextDecoder === 'function') return new TextDecoder('utf-8').decode(bytes);
+        return raw;
+      }
+      return decodeURIComponent(payload);
+    } catch (err) {
+      return '';
+    }
+  };
 })();

@@ -24,35 +24,45 @@ package manager.
 ## Naming
 
 The user-facing product name is **WishList**. The internal `window.RM` namespace and the
-`reqforge.state.v1`, `reqforge.baselines.v1` and IndexedDB `reqforge` storage identifiers are
-historical and intentionally stable: renaming them would silently discard saved working copies and
-baselines. Do not rename them in passing; treat them as opaque keys.
+`reqforge.state.v1`, `reqforge.baselines.v1` and IndexedDB `reqforge` / `reqforge.handles` storage
+identifiers are historical and intentionally stable: renaming them would silently discard saved
+working copies, baselines and remembered folder handles. Do not rename them in passing; treat them
+as opaque keys.
 
 ## Script & Namespace Architecture
 
 All scripts are classic IIFEs sharing the global `window.RM` namespace and must load in the exact
 order listed in `index.html`:
 
-1. `js/util.js` — UIDs, HTML sanitizer (`RM.sanitizeHtml`), file/download/CSV helpers.
+1. `js/util.js` — UIDs, HTML sanitizer (`RM.sanitizeHtml`), stable JSON serializer
+   (`RM.stableStringify`), file/download/CSV helpers.
 2. `js/model.js` — Domain model, normalization (`RM.normalizeProject`), IDs, tree
-   flatten/move/indent/outdent, links, suspect logic, import validation/repair, coverage/stats.
-3. `js/sample.js` — Built-in `DEMO` project generator (`RM.buildSampleProject`).
-4. `js/store.js` — `RM.Store` state, undo/redo stacks, debounced `localStorage` autosave,
-   IndexedDB baselines.
-5. `js/io.js` — `RM.IO` ReqView `.reqw` & folder import/export, HTML/CSV/Markdown/dashboard
-   exporters.
-6. `js/selftest.js` — Built-in model/format assertions exposed as `RM.SelfTests`; run on demand
-   from the **Help → About WishList** checkbox (`UI.dialogs.runSelfTests`). It must stay free of
-   UI, localStorage and IndexedDB side effects.
-7. `js/ui.js` — `RM.UI` app shell, delegated event listeners, actions, file operations,
-   modals/toasts.
-8. `js/ui-views.js` — Attaches `RM.UI.views`: documents table, filtering, inspector shell,
-   rich-text editor.
-9. `js/ui-views2.js` — Extends `RM.UI.views`: links/files/discussion/history tabs, traceability
-   matrix, dashboard, baselines, activity.
-10. `js/ui-dialogs.js` — Attaches `RM.UI.dialogs`: project/document settings, link picker, export,
-    baseline, help modals.
-11. `js/app.js` — Calls `RM.Store.init()` then `RM.UI.init()`.
+   flatten/move/indent/outdent/drag reorder (`RM.moveObjectTo`), links, suspect logic, import
+   validation/repair, deleted purge, coverage/stats.
+3. `js/analysis.js` — Pure analysis helpers: project search/replace (`RM.searchProject`,
+   `RM.replaceInProject`), baseline diff (`RM.diffProjects`), suspect impact
+   (`RM.suspectImpact`), dashboard findings (`RM.analysisFindings`), matrix dataset
+   (`RM.matrixData`) and saved-view helpers.
+4. `js/sample.js` — Built-in `DEMO` project generator (`RM.buildSampleProject`).
+5. `js/store.js` — `RM.Store` state (including multi-select `checkedIds`, saved-view-driven
+   filters, matrix filter state), undo/redo stacks, debounced `localStorage` autosave, IndexedDB
+   baselines with notes.
+6. `js/io.js` — `RM.IO` ReqView `.reqw` & folder import/export (stable sorted JSON,
+   `.gitattributes`), folder signatures, remembered folder handles in IndexedDB
+   `reqforge.handles`, HTML/CSV/Markdown/matrix/dashboard exporters.
+7. `js/selftest.js` — Built-in model/analysis/file-format assertions exposed as `RM.SelfTests`;
+   run on demand from the **Help → About WishList** checkbox (`UI.dialogs.runSelfTests`). It must
+   stay free of UI, localStorage and IndexedDB side effects.
+8. `js/ui.js` — `RM.UI` app shell, delegated event listeners, actions, file operations, drag and
+   drop, folder drift/reconnect, modals/toasts.
+9. `js/ui-views.js` — Attaches `RM.UI.views`: documents table with multi-select and drag handles,
+   filtering, inspector shell, rich-text editor.
+10. `js/ui-views2.js` — Extends `RM.UI.views`: links/files/discussion/history tabs, traceability
+    matrix, dashboard, baselines, activity.
+11. `js/ui-dialogs.js` — Attaches `RM.UI.dialogs`: project/document settings, saved views,
+    search/replace, bulk edit, link picker, export/print presets, baseline compare/notes, analysis
+    dialogs, help modals.
+12. `js/app.js` — Calls `RM.Store.init()` then `RM.UI.init()`.
 
 Styles are split across `css/app.css` (variables, shell, sidebar, toolbar, document table,
 inspector) and `css/components.css` (modals, forms, link picker, matrix, dashboard, activity,
@@ -98,13 +108,24 @@ baselines, toasts, print).
   - `.reqw` single-file projects embed `documents` as an array of document objects and
     `attachments` with Base64 data URLs, plus `metadata: { format: "2.22" }`.
   - Project folders write `project.json` (where `documents` is an array of `<DOC>.json`
-    filenames), `documents/<DOC>.json`, `attachments/<id>` and `config/dashboard.json`. Other
-    `config/*.json` files are preserved in `project.configFiles` and must never reach `.reqw`.
+    filenames), `documents/<DOC>.json`, `attachments/<id>`, `config/dashboard.json` and
+    `.gitattributes`. Other `config/*.json` files are preserved in `project.configFiles` and must
+    never reach `.reqw`. JSON is written with `RM.stableStringify` (sorted keys, LF, trailing
+    newline) for clean Git diffs.
+  - Saved views live on each document in `doc.views`. WishList views store their filters in a
+    `wishlist` property (`search`, `status`, `missingOnly`) and use the schema's `default` flag.
+    Imported ReqView view metadata is preserved; additional properties are allowed by the schema.
+  - Export presets live in `project.exports` as `{ name, wishlist: { format, scope, cover, toc,
+    pageBreaks } }`; other imported export configurations are left untouched.
+  - Baseline objects in IndexedDB have `{ id, name, notes, createdOn, createdBy, project }`.
+  - Remembered folder handles live in a separate IndexedDB database `reqforge.handles` (store
+    `handles`, key `folder`) so the baselines database version is untouched.
 
 ## Testing
 
 - Built-in self-tests: open **Help → About WishList** and tick **Run self-tests**, or call
-  `await RM.SelfTests.run()` from the console; it resolves to `{ passed, total, failures }`.
+  `await RM.SelfTests.run()` from the console; it resolves to `{ passed, total, failures }`
+  (43 checks at 0.5.0, covering model, analysis/search/diff/impact/matrix, folders and exports).
 - `tools/validate_reqview.py` validates a `.reqw` file or project folder against the official
   2.22 JSON schemas plus app-level checks (unique IDs, dangling links, missing attachments):
   ```powershell
