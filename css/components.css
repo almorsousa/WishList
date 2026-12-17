@@ -256,6 +256,15 @@
   line-height: 1.65;
 }
 .about .form-note { margin-top: 14px; }
+.about-selftest { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.check-row { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.check-row input { accent-color: var(--accent); }
+.selftest-result { margin-top: 8px; font-size: 12px; line-height: 1.5; }
+.selftest-result:empty { display: none; }
+.selftest-result p { margin: 0; font-weight: 600; }
+.selftest-result p.pass { color: var(--green); }
+.selftest-result p.fail { color: var(--red); }
+.selftest-result ul { display: block; margin: 6px 0 0; padding-left: 18px; text-align: left; color: var(--red); }
 
 /* ---------------- traceability matrix ---------------- */
 .matrix-view {

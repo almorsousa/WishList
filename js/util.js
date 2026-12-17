@@ -3,7 +3,7 @@
   'use strict';
   const RM = (window.RM = window.RM || {});
 
-  RM.VERSION = '0.3.0';
+  RM.VERSION = '0.4.0';
 
   RM.uid = function () {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {

@@ -17,9 +17,9 @@ package manager.
   5.1 writes a UTF-8 BOM and can corrupt non-ASCII characters (`—`, `→`, `·`) when piped from
   `Get-Content` without `-Encoding UTF8`. Prefer the `edit`/`write` tools or Python with
   `encoding='utf-8'` (no BOM).
-- **Browser caching**: `index.html` and `tests/selftest.html` pin `?v=...` query strings on
-  `css/*.css` and `js/*.js`. Bump `RM.VERSION` and those query strings together, or navigate with
-  a fresh query param when verifying changes in the in-app browser.
+- **Browser caching**: `index.html` pins `?v=...` query strings on `css/*.css` and `js/*.js`.
+  Bump `RM.VERSION` and those query strings together, or navigate with a fresh query param when
+  verifying changes in the in-app browser.
 
 ## Naming
 
@@ -41,15 +41,18 @@ order listed in `index.html`:
    IndexedDB baselines.
 5. `js/io.js` — `RM.IO` ReqView `.reqw` & folder import/export, HTML/CSV/Markdown/dashboard
    exporters.
-6. `js/ui.js` — `RM.UI` app shell, delegated event listeners, actions, file operations,
+6. `js/selftest.js` — Built-in model/format assertions exposed as `RM.SelfTests`; run on demand
+   from the **Help → About WishList** checkbox (`UI.dialogs.runSelfTests`). It must stay free of
+   UI, localStorage and IndexedDB side effects.
+7. `js/ui.js` — `RM.UI` app shell, delegated event listeners, actions, file operations,
    modals/toasts.
-7. `js/ui-views.js` — Attaches `RM.UI.views`: documents table, filtering, inspector shell,
+8. `js/ui-views.js` — Attaches `RM.UI.views`: documents table, filtering, inspector shell,
    rich-text editor.
-8. `js/ui-views2.js` — Extends `RM.UI.views`: links/files/discussion/history tabs, traceability
+9. `js/ui-views2.js` — Extends `RM.UI.views`: links/files/discussion/history tabs, traceability
    matrix, dashboard, baselines, activity.
-9. `js/ui-dialogs.js` — Attaches `RM.UI.dialogs`: project/document settings, link picker, export,
-   baseline, help modals.
-10. `js/app.js` — Calls `RM.Store.init()` then `RM.UI.init()`.
+10. `js/ui-dialogs.js` — Attaches `RM.UI.dialogs`: project/document settings, link picker, export,
+    baseline, help modals.
+11. `js/app.js` — Calls `RM.Store.init()` then `RM.UI.init()`.
 
 Styles are split across `css/app.css` (variables, shell, sidebar, toolbar, document table,
 inspector) and `css/components.css` (modals, forms, link picker, matrix, dashboard, activity,
@@ -100,8 +103,8 @@ baselines, toasts, print).
 
 ## Testing
 
-- `tests/selftest.html` loads the classic scripts and asserts model and format invariants. Open
-  it in a browser; it sets `window.__selftest = { passed, total, failures }`.
+- Built-in self-tests: open **Help → About WishList** and tick **Run self-tests**, or call
+  `await RM.SelfTests.run()` from the console; it resolves to `{ passed, total, failures }`.
 - `tools/validate_reqview.py` validates a `.reqw` file or project folder against the official
   2.22 JSON schemas plus app-level checks (unique IDs, dangling links, missing attachments):
   ```powershell

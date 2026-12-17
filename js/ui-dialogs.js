@@ -559,7 +559,50 @@
         '<ul><li>Documents, sections and requirements with immutable IDs</li><li>Custom attributes, rich text, attachments and discussions</li>' +
         '<li>Typed traceability, suspect links, matrix and coverage dashboard</li><li>Baselines, audit history, undo/redo and ReqView-compatible JSON</li>' +
         '<li>Git-native project folders and HTML/CSV/Markdown export</li></ul>' +
-        '<p class="form-note">Built as a clean-room reimplementation from ReqView’s public documentation and JSON schemas. ReqView is a trademark of Eccam s.r.o.</p></div>'
+        '<div class="about-selftest">' +
+        '<label class="check-row"><input type="checkbox" id="about-selftest-toggle"> <span>Run self-tests</span></label>' +
+        '<div id="about-selftest-result" class="selftest-result" role="status" aria-live="polite"></div>' +
+        '</div>' +
+        '<p class="form-note">Built as a clean-room reimplementation from ReqView’s public documentation and JSON schemas. ReqView is a trademark of Eccam s.r.o.</p></div>',
+      onMount: function (modal) {
+        const box = modal.querySelector('#about-selftest-toggle');
+        if (box) box.addEventListener('change', function () { D.runSelfTests(); });
+      }
+    });
+  };
+
+  D.runSelfTests = function () {
+    const box = document.getElementById('about-selftest-toggle');
+    const out = document.getElementById('about-selftest-result');
+    if (!out) return;
+    if (!box || !box.checked) { out.innerHTML = ''; return; }
+    if (!RM.SelfTests) {
+      out.textContent = 'Self-tests are not available.';
+      return;
+    }
+    box.disabled = true;
+    out.textContent = 'Running self-tests…';
+    RM.SelfTests.run().then(function (result) {
+      if (!document.body.contains(out)) return;
+      if (box && document.body.contains(box)) box.disabled = false;
+      out.innerHTML = '';
+      const summary = document.createElement('p');
+      summary.className = result.failures.length ? 'fail' : 'pass';
+      summary.textContent = result.passed + ' of ' + result.total + ' checks passed';
+      out.appendChild(summary);
+      if (result.failures.length) {
+        const list = document.createElement('ul');
+        result.failures.forEach(function (failure) {
+          const item = document.createElement('li');
+          item.textContent = failure.name + ': ' + failure.message;
+          list.appendChild(item);
+        });
+        out.appendChild(list);
+      }
+    }).catch(function (err) {
+      if (!document.body.contains(out)) return;
+      if (box && document.body.contains(box)) box.disabled = false;
+      out.textContent = 'Self-tests could not run: ' + ((err && err.message) || String(err));
     });
   };
 })();

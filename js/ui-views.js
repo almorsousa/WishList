@@ -218,12 +218,14 @@
 
     const sel = UI.selectedEntry();
     if (!sel) {
+      UI.els.inspector.classList.add('is-empty');
       UI.els.inspector.innerHTML =
         '<div class="inspector-empty">' + UI.icon('doc') +
         '<h3>No object selected</h3><p>Select a requirement or section to edit its description, attributes, links, attachments and discussion.</p>' +
         '<button class="btn btn-primary" data-action="add-requirement">' + UI.icon('plus') + 'Add requirement</button></div>';
       return;
     }
+    UI.els.inspector.classList.remove('is-empty');
 
     const ref = sel.doc.id + '-' + sel.obj.id;
     if (UI.lastSelectedRef !== ref) {

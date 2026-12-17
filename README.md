@@ -5,7 +5,6 @@ user needs, system requirements, tests and risks — plain HTML, CSS and JavaScr
 step, no dependencies and no server.
 
 **Live demo:** <https://almorsousa.github.io/WishList/>
-**Self-tests:** <https://almorsousa.github.io/WishList/tests/selftest.html>
 
 <!-- Demo GIF: add when ready, e.g. ![WishList demo](docs/demo.gif) -->
 
@@ -42,17 +41,17 @@ left out of statistics, the matrix and all exports.
 | Path | Purpose |
 | --- | --- |
 | `index.html` | App shell; loads the classic scripts in a fixed order |
-| `js/` | Application code sharing the `window.RM` namespace |
+| `js/` | Application code sharing the `window.RM` namespace (`js/selftest.js` holds the built-in self-tests) |
 | `css/` | `app.css` (shell, table, inspector) and `components.css` (dialogs, matrix, reports) |
-| `tests/selftest.html` | In-browser self-tests for the model and file format |
 | `tools/validate_reqview.py` | Validates a `.reqw` file or folder against the official 2.22 schemas |
 | `PLAN.md` | Test report and remaining roadmap |
 | `AGENTS.md` | Conventions for contributors and AI agents |
 
 ## Testing
 
-Open the [self-test page](https://almorsousa.github.io/WishList/tests/selftest.html) (or
-`tests/selftest.html` locally); it reports pass/fail per check and needs no tooling.
+WishList has a built-in self-check: open **Help → About WishList** and tick **Run self-tests**. It
+runs the model and file-format checks in place and reports the pass/fail summary without leaving
+the app. The same script exposes `RM.SelfTests.run()` in the browser console.
 
 Validate an exported project against the official ReqView 2.22 schemas:
 

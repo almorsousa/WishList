@@ -1,4 +1,4 @@
-/* WishList — self-test runner. Classic script; loaded by tests/selftest.html. */
+/* WishList — built-in self-tests, exposed as RM.SelfTests (run from Help → About). */
 (function () {
   'use strict';
   const RM = window.RM;
@@ -346,35 +346,21 @@
     assert(md.indexOf('kept text') !== -1 && md.indexOf('dropped text') === -1, 'deleted object exported');
   });
 
-  /* ---------------- run ---------------- */
+  /* ---------------- runner ---------------- */
 
   async function run() {
-    const list = document.getElementById('results');
-    const summary = document.getElementById('summary');
     const failures = [];
     let passed = 0;
     for (const t of tests) {
-      const item = document.createElement('li');
-      item.textContent = t.name;
       try {
         await t.fn();
         passed += 1;
-        item.className = 'pass';
       } catch (err) {
-        const message = (err && err.message) || String(err);
-        failures.push(t.name + ': ' + message);
-        item.className = 'fail';
-        const detail = document.createElement('span');
-        detail.className = 'detail';
-        detail.textContent = message;
-        item.appendChild(detail);
+        failures.push({ name: t.name, message: (err && err.message) || String(err) });
       }
-      list.appendChild(item);
     }
-    summary.textContent = passed + ' of ' + tests.length + ' checks passed';
-    summary.className = failures.length ? 'fail' : 'pass';
-    window.__selftest = { passed: passed, total: tests.length, failures: failures };
+    return { passed: passed, total: tests.length, failures: failures };
   }
 
-  run();
+  RM.SelfTests = { run: run, total: tests.length };
 })();

@@ -512,6 +512,7 @@ button.link-chip:hover { border-color: var(--accent-line); color: var(--accent-2
     width: min(288px, 86vw); box-shadow: var(--shadow);
   }
   #inspector { top: 0; }
+  #inspector.is-empty { display: none; }
   .drawer-toggle { display: inline-flex; }
   .toolbar-note { display: none; }
   .search-box { min-width: 150px; }

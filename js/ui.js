@@ -70,6 +70,9 @@
         if (!payload.silent) UI.views.inspector();
         break;
       case 'select':
+        if (!state.showInspector && state.selectedId && window.matchMedia && window.matchMedia('(max-width: 760px)').matches) {
+          Store.setInspector(true);
+        }
         UI.renderSidebar();
         UI.renderToolbar();
         if (UI.views.refreshSelection) UI.views.refreshSelection();
